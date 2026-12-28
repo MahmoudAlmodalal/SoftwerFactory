@@ -31,7 +31,7 @@ patches of its dependencies. Conflicting patches block before worker launch.
 Aliases for the factory skill are withheld from workers and restored afterwards.
 
 For subscription execution the trusted operator calls
-`runtime.runtime(args, runner=runner, active_skills=text_by_name, review=lookup)`
+`runtime.runtime(args, runner=runner, active_skills=runtime.ActiveSkills(plan, home), review=lookup)`
 with the same argument namespace as the CLI. See [runner contract](subscriptions.md).
 Use an isolated, concurrency-safe reservation service. A host receives only
 existing scoped text files. The manifest's cost and review cost are reserved
@@ -43,3 +43,10 @@ A proposal stays in review until a later resume invokes
 starting paid work. Only approved alternatives may retry. Keep fixtures
 and production workers in separate manifests. Fixture success only proves
 execution and must never authorize a merge.
+
+Use the original discovery plan and trusted operator home for `ActiveSkills`.
+The worker receives only the requested instructions after the entire package,
+including references, is revalidated against project pins and current approvals.
+For offline execution on Linux, use Landlock ABI 3+ or bubblewrap with private
+namespaces, the system Python interpreter and libseccomp. Both modes deny
+network and process creation inside single-process jobs.

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import isolation
+import resolver
 import subscription
 from policy import Policy
 from design_gate import DecisionStore
@@ -144,18 +145,38 @@ def ancestors(tasks, rows, key):
     return list(ordered.values())
 
 
-def propose(task, attempt, work, runner, active_skills):
+class ActiveSkills:
+    """Operator-owned source of fresh, approved project skill instructions."""
+
+    def __init__(self, plan, home):
+        self.plan = plan
+        self.home = Path(home)
+
+    def read(self, project, task):
+        pins = resolver.check_task(self.plan, project, self.home, task)
+        result = {}
+        for name, expected in pins.items():
+            path = project / ".agents/skills" / name
+            resolver.check_path(project, path)
+            actual, files = resolver.snapshot(path)
+            if actual != expected:
+                raise PermissionError("Stale skill")
+            result[name] = files["SKILL.md"].decode()
+        return result
+
+
+def propose(task, attempt, work, runner, active_skills, project):
     if runner is None:
         raise PermissionError("A trusted subscription runner is required")
-    for name in task["skills"]:
-        if digest(active_skills[name].encode()) != task["skill_pins"][name]:
-            raise PermissionError("Stale skill")
+    if task["skills"] and not isinstance(active_skills, ActiveSkills):
+        raise PermissionError("Verified project skills required")
+    instructions = active_skills.read(project, task) if task["skills"] else {}
     context = {path: (work / path).read_text() for path in task["paths"]}
     contract = dict(task, tool=attempt["worker"], token_ceiling=attempt["cost"],
                     tokens_used=0)
     if isinstance(contract["acceptance"], list):
         contract["acceptance"] = json.dumps(contract["acceptance"], ensure_ascii=False)
-    return subscription.execute(contract, context, active_skills,
+    return subscription.execute(contract, context, instructions,
                                 project_remaining=attempt["cost"], runner=runner)
 
 
@@ -204,7 +225,7 @@ def execute(gate, project, head, task, attempt, base, control, dependencies,
                     path.unlink()
             (work / ".agentc-data").mkdir()
             if attempt["worker"] in subscription.COMMANDS:
-                proposal = propose(task, attempt, work, runner, active_skills)
+                proposal = propose(task, attempt, work, runner, active_skills, project)
                 result = {"status": proposal["status"], "tokens": proposal["tokens"]}
                 if proposal["status"] == "review":
                     proposal_path = root / "proposal.diff"
