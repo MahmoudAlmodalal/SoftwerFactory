@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ def build():
             files[name] = (ROOT / name).read_bytes()
     for doc in [
         "setup",
+        "runtime",
         "quality",
         "delivery",
         "benchmark",
@@ -36,6 +38,87 @@ def build():
         for name, raw in sorted(files.items()):
             z.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
     return buf.getvalue()
+
+
+def self_update(repository, branch, revision, *, author, owner, evaluate, review):
+    """Check a pinned AgentC skill change with the installed coordinator.
+
+    evaluate and review are authenticated independent host operations. A receipt
+    is for this revision alone. No code is loaded from the candidate checkout.
+    """
+    if (
+        not re.fullmatch(r"(feat|fix|docs|chore|refactor|test)/[A-Za-z][A-Za-z0-9_-]*", branch)
+        or set(revision) != {"base", "head", "candidate", "acceptance", "policy"}
+        or not all(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", revision[k])
+                   for k in ("head", "base", "candidate"))
+        or not re.fullmatch("[0-9a-f]{64}", revision["acceptance"])
+        or not revision["policy"].strip()
+        or not all(isinstance(v, str) and v and v.strip() == v for v in (author, owner))
+    ):
+        raise ValueError("Invalid self-development request")
+    revision = revision.copy()
+    base, head, candidate = (revision[k] for k in ("base", "head", "candidate"))
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", *args], cwd=repository, timeout=15
+        ).decode()
+
+    def current():
+        for name, expected in (("staging", base), (branch, head)):
+            if git("rev-parse", "--verify", "refs/heads/" + name).strip() != expected:
+                raise ValueError("Review the updated branch tips")
+
+    current()
+    if git("merge-base", base, head).strip() != base or head == base:
+        raise ValueError("Branch must include current staging changes")
+    if candidate != head and (
+        git("show", "-s", "--format=%P", candidate).strip() != base + " " + head
+        or git("rev-parse", candidate + "^{tree}") != git("rev-parse", head + "^{tree}")
+    ):
+        raise ValueError("Unreviewed candidate tree or parents")
+    files = git(
+        "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, head, "--"
+    ).split("\x00")[:-1]
+    if not files:
+        raise ValueError("No self-development changes")
+    sensitive = False
+    for name in files:
+        if name.startswith("docs/") and name.endswith(".md"):
+            pass
+        elif (
+            re.fullmatch(r"skills/[a-z0-9_-]+/(SKILL|references/[a-zA-Z0-9_-]+)\.md", name)
+            or re.fullmatch(r"packs/[a-z0-9_-]+/manifest\.yaml", name)
+        ):
+            sensitive = True
+        else:
+            raise PermissionError("Policy, evaluator and core changes require separate review")
+        entry = git("ls-tree", head, "--", name)
+        if not entry.startswith("100644 blob "):
+            raise PermissionError("Only regular files may be added or updated")
+    result = evaluate(revision.copy())
+    if (
+        result.get("mode") != "verified"
+        or result.get("revision") != revision
+        or result.get("merge_allowed") is not True
+        or result.get("gates") != dict.fromkeys(
+            ("code", "tests", "security", "acceptance", "product"), "passed"
+        )
+    ):
+        raise PermissionError("Independent gate evidence missing or stale")
+    decision = review(revision.copy(), tuple(files), sensitive)
+    reviewer = decision.get("reviewer") if decision else None
+    if (
+        not isinstance(reviewer, str) or not reviewer or reviewer != reviewer.strip()
+        or reviewer.casefold() == author.casefold()
+        or sensitive and reviewer != owner
+        or decision.get("revision") != revision
+        or decision.get("verdict") != "approved"
+    ):
+        raise PermissionError("Independent review required for this revision")
+    current()
+    return dict(branch=branch, revision=revision, files=files, sensitive=sensitive,
+                author=author, reviewer=reviewer, gates=result["gates"].copy())
 
 
 REQUIREMENTS = {
