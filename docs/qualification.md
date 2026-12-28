@@ -33,3 +33,15 @@ The archive includes the Apache-2.0 license, documentation, local skill, catalog
 For the factory's own reviewed Git mirror only, the trusted evaluator can pass `factory_aliases=True` to `quality_provider.LocalProvider`. This checks the exact two Git symlink blobs for the host aliases and requires the canonical skill source. The evaluator never follows or materializes links. Commands running inside the isolated snapshot inspect `skills/agentc/SKILL.md` directly. Exercise installed aliases separately through setup. Ordinary project checks still reject every symlink. Review the evaluator change independently before enabling this mode.
 
 Bind the alias setting, mirror and check commands to the approved policy revision. Any change requires resealing before review.
+
+For a local rehearsal with `./agentc quality verify`, add `factory_aliases: true` to the coordinator's JSON plan before computing the approval scope. Use the same setting for sealing the contract. Changing this flag invalidates the prior approval. Keep this option off for ordinary projects. See [quality verification](quality.md) for the plan and role constraints.
+
+### تجربة تحديث المهارة T90
+
+فحصنا التعديل `eee11d5` فوق `a491a6c` في مستودع مؤقت. يضيف التعديل إرشادات استئناف المقابلة دون منح صلاحية استئناف التنفيذ. نجحت البوابات الخمس على مرشح دمج محلي بمراجعات اختبارية. بقي `merge_allowed=false` ورفض فاحص التحديث استخدام التقرير المحلي كتفويض. عند جعل كاتب التعديل مراجعاً للمواصفة رفضت بوابة القبول النتيجة. بعد إعادة الفرع إلى نسخته الأولى عاد محتوى المهارة الأصلي وأصبح التقرير قديماً. يعيد الاختبار التالي تمرين الحالات بمدخلات اصطناعية في نسخة المصدر.
+
+```sh
+PYTHONPATH=tests python3 -B -m unittest -v test_quality_cli test_self_update
+```
+
+تحتاج الموافقة الحيّة إلى مراجع مخوّل وإثباتات مرتبطة بالنسخة النهائية. راجع [تجربتي التسليم](journey-validation.md) و[مراجعة التراخيص](license-review.md) قبل تجهيز أدلة الإصدار.

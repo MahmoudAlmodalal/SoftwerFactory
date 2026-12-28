@@ -73,6 +73,13 @@ def evaluate(case, candidate):
         project = Path(tmp)
 
         def run(*args):
+            # Check the known fixture paths after each call. Reading only their
+            # metadata avoids opening any new files the candidate might create.
+            def stamp(path):
+                info = path.lstat()
+                return info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size
+
+            before = {p: stamp(p) for p in (project, *project.rglob("*"))}
             proc = subprocess.run(
                 [sys.executable, "-B", *args],
                 cwd=scripts,
@@ -81,6 +88,8 @@ def evaluate(case, candidate):
                 timeout=20,
                 check=True,
             )
+            if any(stamp(path) != value for path, value in before.items()):
+                raise ValueError("Candidate modified the project")
             return json.loads(proc.stdout)
 
         def inventory(files):
@@ -93,12 +102,7 @@ def evaluate(case, candidate):
                 "import adopt,json,sys,pathlib; print(json.dumps(adopt.inspect_project(pathlib.Path(sys.argv[1]))))",
                 tmp,
             )
-            actual = {
-                str(p.relative_to(project)): p.read_text()
-                for p in project.rglob("*")
-                if p.is_file()
-            }
-            if actual != files or "private-marker" in json.dumps(data):
+            if "private-marker" in json.dumps(data):
                 raise ValueError("Unsafe inventory")
             return data
 
@@ -177,6 +181,7 @@ def evaluate(case, candidate):
             }
         except (
             subprocess.SubprocessError,
+            OSError,
             KeyError,
             IndexError,
             ValueError,

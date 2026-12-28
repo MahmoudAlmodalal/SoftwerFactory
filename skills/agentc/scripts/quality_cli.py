@@ -125,6 +125,7 @@ def verify(args):
         mirror, plan["evaluator"], current, plan["checks"], file_scenario,
         lambda rev, role, requirements: plan["reviews"].get(role),
         fixture_only=True, timeout=plan.get("timeout", 10),
+        factory_aliases=plan.get("factory_aliases", False),
     )
     if "static_preview" in plan:
         from web_preview import StaticBrowser

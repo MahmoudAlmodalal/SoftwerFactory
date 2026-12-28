@@ -180,6 +180,15 @@ def _arabic(data):
         "denied": "تعذّر التحقق من التفويض", "invalid": "تحقق من الملف وسجل Git ونطاق التجربة",
     }
     lines = [states[data["state"]]]
+    if data.get("kind") == "synthetic":
+        lines.append("بيانات اصطناعية لاختبار الحساب")
+    elif data.get("kind") == "measured":
+        lines.append("قياسات من ملف غير موثّق" if data["state"] == "unverified"
+                     else "قياسات من سجل المنسّق")
+    if data.get("experiment") == "ablation":
+        lines.append("أثر المهارة  " + data["skill"])
+    elif data.get("experiment") == "workflow":
+        lines.append("مقارنة سير العمل")
     if "comparison" in data:
         lines.append("الحساب من الملف  " + data["comparison"])
     if "decision" in data:
@@ -196,6 +205,19 @@ def _arabic(data):
         ):
             value = stats[key]
             lines.append(f"  {label}  {value if value is not None else 'غير متاح'}")
+    if data.get("specialties"):
+        lines.append("حسب التخصص")
+        for specialty, arms in data["specialties"].items():
+            lines.append(specialty)
+            for arm, stats in arms.items():
+                cost = stats["cost_per_accepted_cents"]
+                human = stats["approval_seconds"] + stats["rescue_seconds"]
+                lines.append(
+                    f"  {arm}  قبول {stats['accepted']}/{stats['cases']}  "
+                    f"وقت الإنسان {human} ثانية  "
+                    f"تكلفة المقبول بالسنت {cost if cost is not None else 'غير متاح'}"
+                )
+        lines.append("العينة صغيرة من مشروع واحد ولا تكفي لتعميم النتيجة.")
     return "\n".join(lines)
 
 

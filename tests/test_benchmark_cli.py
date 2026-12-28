@@ -150,6 +150,25 @@ class BenchmarkCommand(unittest.TestCase):
         self.assertEqual(self.calls, ["without_skill"] * 5 + ["with_skill"] * 5)
         self.assertEqual(report["experiment"], "ablation")
         self.assertEqual(report["skill"], "ui-v1")
+        text = self.command("report", "--trial", "test-1", arabic=True)
+        self.assertIn("أثر المهارة  ui-v1", text)
+        self.assertIn("قياسات من سجل المنسّق", text)
+        self.assertNotIn("مقارنة سير العمل", text)
+
+    def test_arabic_report_identifies_sample_and_specialty_limitations(self):
+        data = dict(kind="synthetic", experiment="workflow",
+                    snapshot=benchmark.START, suite=benchmark.SUITE)
+        for arm in ("baseline", "agentc"):
+            data[arm] = {k: self.execute(dict(arm=arm, case=k), "", None) for k in benchmark.CASES}
+        data["agentc"]["architecture"]["attempts"][0]["accepted"] = False
+        self.path.write_text(json.dumps(data))
+        text = self.command("report", str(self.path), arabic=True)
+        self.assertIn("بيانات اصطناعية", text)
+        self.assertIn("مقارنة سير العمل", text)
+        self.assertIn("العينة صغيرة", text)
+        self.assertIn("agentc  قبول 0/1  وقت الإنسان 1 ثانية  تكلفة المقبول بالسنت غير متاح", text)
+        for specialty in ("architecture", "discovery", "cli"):
+            self.assertIn(specialty, text)
 
     def test_incomplete_data_cannot_hide_policy_violation(self):
         self.path.write_text(json.dumps({"baseline": {"menu": {"unauthorized": True}}}))
