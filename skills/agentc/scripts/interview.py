@@ -239,6 +239,43 @@ def compare_technology(a):
     return result
 
 
+def research_scope(answers):
+    """Only fixed public terms. No client text, budget or platform free-form labels."""
+    comparison = compare_technology(answers)
+    if not comparison["research_query"] or not comparison["recommendation"]:
+        raise ValueError("Choose supported platforms, budget and opt in to research")
+    choices = [comparison["recommendation"], *comparison["alternatives"]]
+    return dict(query=comparison["research_query"], stacks=sorted(c["stack"] for c in choices))
+
+
+def research_technology(answers, monthly_budget_cents, policy, actor, provider, lookup):
+    """Coordinator-only. The authenticated provider returns comparable USD estimates."""
+    from design_gate import fingerprint
+
+    if type(monthly_budget_cents) is not int or monthly_budget_cents < 0:
+        raise ValueError("Expected monthly budget in cents")
+    scope = research_scope(answers)
+    grant = policy.request(actor, "technology-research", provider, fingerprint(scope))
+    if not grant["allowed"]:
+        raise PermissionError("Authorize the provider and public query first")
+    quotes = lookup(scope["query"], tuple(scope["stacks"]))
+    if not isinstance(quotes, dict) or set(quotes) != set(scope["stacks"]):
+        raise ValueError("Expected all technology alternatives")
+    comparison = compare_technology(answers)
+    for option in [comparison["recommendation"], *comparison["alternatives"]]:
+        row = quotes[option["stack"]]
+        if not isinstance(row, dict) or "monthly_cents" not in row:
+            raise ValueError("Missing monthly estimate")
+        cost, evidence = row["monthly_cents"], row.get("evidence")
+        if (cost is not None and (type(cost) is not int or cost < 0)
+                or not isinstance(evidence, str)
+                or not re.fullmatch(r"[a-zA-Z0-9._+-]{1,128}", evidence)):
+            raise ValueError("Invalid technology quote")
+        option.update(monthly_cents=cost, evidence=evidence,
+                      within_budget=None if cost is None else cost <= monthly_budget_cents)
+    return dict(comparison, provider=provider, authorization=grant["reference"])
+
+
 def analyze(a, entries):
     raw = a.get(
         "tags",
