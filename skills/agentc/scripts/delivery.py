@@ -370,6 +370,18 @@ class Target:
         if not decision["allowed"]:
             raise PermissionError(decision["reason"])
 
+    def _authorize_deploy(self, actor, release, data):
+        self._authorize(actor, "deploy", release)
+        if data.get("mode") == "verified":
+            with self.policy._connect() as db:
+                cfg = db.execute("SELECT version FROM config").fetchone()
+            if not cfg:
+                raise PermissionError("Missing deployment policy")
+            version = cfg[0]
+            pin = version if re.fullmatch("[0-9a-f]{64}", version) else digest(version.encode())
+            if pin != data["revision"]["policy"]:
+                raise PermissionError("Policy changed since release verification")
+
     def deploy(self, actor, package, merge, interrupt=False):
         return self._promote(actor, package, merge, interrupt, reconcile=False)
 
@@ -380,7 +392,7 @@ class Target:
     def _promote(self, actor, package, resolve, interrupt, *, reconcile):
         release = digest(package)
         data = _verify(package, release)
-        self._authorize(actor, "deploy", release)
+        self._authorize_deploy(actor, release, data)
         proof = self.policy.vault / (data["migration"]["reference"] + ".recovery")
         if "snapshot_sha256" in data["migration"] or proof.exists() or proof.is_symlink():
             from recovery import verify_receipt
@@ -426,6 +438,7 @@ class Target:
                 merged = prior[0]
             else:
                 revision = data["revision"]
+                self._authorize_deploy(actor, release, data)
                 result = resolve(revision.copy())
                 if (
                     not isinstance(result, dict)
@@ -445,9 +458,9 @@ class Target:
                 if current and current["release"] == release:
                     self._readback(release, data)
                     return current
-                self._authorize(actor, "deploy", release)
+                self._authorize_deploy(actor, release, data)
                 self._materialize(release, package)
-                self._authorize(actor, "deploy", release)
+                self._authorize_deploy(actor, release, data)
                 db.execute(
                     "INSERT INTO deployments VALUES(?,?,?,'deploy','passed')",
                     (release, package, merged),

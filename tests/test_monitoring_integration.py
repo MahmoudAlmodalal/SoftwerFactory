@@ -137,6 +137,11 @@ class IncidentFlow(unittest.TestCase):
         self.assertEqual(self.remote.issues[0]["state"], "open")
         self.assertEqual(self.monitor.probe("availability", lambda _: True,
                                             event_id="after"), number)
+        self.release = "a" * 64
+        with self.assertRaises(PermissionError):
+            self.monitor.sync(number, self.flow)
+        self.assertEqual(self.remote.issues[0]["state"], "open")
+        self.release = "b" * 64
         self.monitor.sync(number, self.flow)
         self.assertEqual(self.remote.issues[0]["state"], "closed")
         self.assertFalse(self.gate.request("owner", "deploy", "test", self.release)["allowed"])

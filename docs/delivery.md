@@ -71,3 +71,8 @@ The coordinator's callback tests the staged bytes in an isolated target and retu
 Use `monitor.sync(ticket, tracker)` only with an authorized project tracker. Each incident keeps one durable task ID. Repeated events update its local count. Only a generic signal title and opaque marker go to GitHub. Remote issue retention requires separate review. For linked incidents, supply `verify(task, issue, pull_request, release)` to repair. The coordinator must check the approved deployment receipt and the merged repair with independent gates and return True. A fresh healthy observation enables the next sync to finish the tracked task. Unlinked tickets remain a local simulation.
 
 If the gate policy ID is a human-readable version (for example v1), pass the original ID via `policy=` to request_release. Its hash must match the release, and the tracker checks both policy and acceptance against the trusted candidate statuses. Digest IDs can be carried directly.
+
+عند تفعيل موقع موثّق يفحص الهدف تطابق بصمة السياسة الحالية مع الحزمة قبل الدمج
+وعند التفعيل وبعد فحص السلامة. لا تكفي إعادة تفويض النشر عند تغيير السياسة.
+أعد فحص المرشّح وإعداد الحزمة، وسوِّ نتيجة أي دمج سابق قبل بدء نشر آخر.
+يبقى التراجع إلى إصدار سليم سابق خاضعاً لتفويض التراجع المستقل.
