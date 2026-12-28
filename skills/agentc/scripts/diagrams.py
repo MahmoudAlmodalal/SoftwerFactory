@@ -278,3 +278,44 @@ def metadata(key, a):
         "risk": review.get("risk", risk),
         "improve": review.get("improve", improve),
     }
+
+
+def design_contracts(root, plan):
+    """Stable review inputs, independent of renderer availability and snapshot paths."""
+    from design_gate import fingerprint
+
+    answers = plan["answers"]
+    evidence = plan.get("observed", {}).get("evidence", [])
+    contracts = {}
+    for key in plan["diagrams"]["selected"]:
+        if key in plan["diagrams"]["missing"]:
+            continue
+        kinds = set()
+        if key in ("components", "deployment", "pipeline"):
+            kinds.update(("technology", "entry_point", "decision"))
+        if key in ("context", "components", "sequence", "trust", "integrations"):
+            kinds.add("interface")
+        if key == "data":
+            kinds.add("decision")
+        requirements = {
+            "goal", "constraints", "acceptance", "preserve", VIEWS[key][3]
+        }
+        if key in ALIASES:
+            requirements.add(ALIASES[key])
+        if "interface" in kinds:
+            requirements.update(("failure", "services"))
+        if key in ("trust", "data", "usecase"):
+            requirements.update(("privacy", "data"))
+        if kinds:
+            requirements.update(("stack", "decisions"))
+        source = draw(key, answers) + "\n"
+        contract = {
+            "id": key,
+            "project": fingerprint(str(root.resolve())),
+            "observed": [e for e in evidence if e["kind"] in kinds],
+            "proposed_sha256": hashlib.sha256(source.encode()).hexdigest(),
+            "requirements": {k: answers[k] for k in sorted(requirements) if k in answers},
+            "notes": answers.get("reviews", {}).get(key, {}),
+        }
+        contracts[key] = dict(contract, revision=fingerprint(contract))
+    return contracts

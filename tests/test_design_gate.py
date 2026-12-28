@@ -54,3 +54,25 @@ class DecisionTest(unittest.TestCase):
             self.assertEqual(gate.check("owner", "F1", changed)["pending"], ["data"])
             gate.decide("owner", "state", "def", "defer")
             self.assertFalse(gate.check("owner", "F1", inputs)["allowed"])
+
+    def test_independent_contract_and_decision_history(self):
+        from design_gate import fingerprint
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "client"
+            project.mkdir()
+            policy = Policy(Path(tmp) / "vault", project)
+            policy.configure("owner", "v1")
+            gate = DecisionStore(policy)
+            contract = {"id": "trust", "observed": [], "project": "client"}
+            contract["revision"] = fingerprint(contract)
+            report = dict(risk="PII", evidence="contract", improvement="minimize",
+                          verification="schema test", disposition="fixed",
+                          cost="low", performance="neutral", security="less exposure",
+                          maintenance="versioned")
+            with self.assertRaises(ValueError):
+                gate.review_contract("dev", "reviewer", dict(contract, id="data"), report)
+            gate.review_contract("dev", "reviewer", contract, report)
+            for action in ("approve", "revise", "defer"):
+                gate.decide("owner", "trust", contract["revision"], action)
+            self.assertEqual(gate.history("trust", contract["revision"]),
+                             ["approve", "revise", "defer"])

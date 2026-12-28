@@ -85,7 +85,17 @@ const assert = require('node:assert/strict');
     page.setDefaultTimeout(4000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto(process.argv[3]);
+    const file = require('node:url').fileURLToPath(process.argv[3]);
+    // Provide a local origin so relative SVGs and hash navigation work offline.
+    const path = require('node:path');
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== 'https://gallery.test') return route.abort();
+      if (url.pathname === '/') return route.fulfill({path: file});
+      if (!/^[/]diagrams[/][a-z-]+[.]svg$/.test(url.pathname)) return route.abort();
+      return route.fulfill({path: path.join(path.dirname(file), url.pathname)});
+    });
+    await page.goto('https://gallery.test/');
     const download = async (selector, name) => {
       const file = page.waitForEvent('download');
       await page.click(selector);
@@ -197,3 +207,14 @@ const assert = require('node:assert/strict');
         stale = self.cli("--feedback", str(notes))
         self.assertNotEqual(stale.returncode, 0)
         self.assertIn("revision", stale.stderr)
+
+    def test_api_contract_change_reopens_context_only(self):
+        api = self.project / "openapi.yaml"
+        api.write_text("openapi: 3.0.0")
+        args = ("--generate", "--diagrams", "context,state")
+        first = self.plan(*args, answers=dict(self.clinic, mode="existing"))["design_contracts"]
+        self.assertEqual(first["context"]["observed"][0]["source"], "openapi.yaml")
+        api.write_text("openapi: 3.1.0")
+        second = self.plan()["design_contracts"]
+        self.assertNotEqual(first["context"]["revision"], second["context"]["revision"])
+        self.assertEqual(first["state"], second["state"])

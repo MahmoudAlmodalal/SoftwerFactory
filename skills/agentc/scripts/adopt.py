@@ -1,5 +1,6 @@
 """Read bounded, project-local evidence. Never execute or quote project text."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -127,6 +128,10 @@ def inspect_project(root: Path) -> dict:
         for path in _files(directory, "*"):
             if path.name in INTERFACES:
                 observe("interface", INTERFACES[path.name], path)
+                if path.stat().st_size <= 4_000_000:
+                    evidence[-1]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                else:
+                    evidence[-1]["unverified"] = True
 
     if not docs.is_symlink():
         for path in _files(docs / "adr", "[0-9]*.md"):
@@ -146,7 +151,6 @@ def inspect_project(root: Path) -> dict:
 
 def reconcile(plan, inventory):
     """Attach evidence and ask again when the requested or observed stack changes."""
-    import hashlib
     from interview import unresolved
 
     answers = plan["answers"]

@@ -14,6 +14,35 @@ class DecisionStore:
                 "CREATE TABLE IF NOT EXISTS design(view TEXT, revision TEXT, author TEXT, reviewer TEXT, evidence TEXT, options TEXT, verification TEXT, PRIMARY KEY(view,revision))"
             )
 
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS decisions(review TEXT, action TEXT, reference TEXT)"
+            )
+
+    def review_contract(self, author, reviewer, contract, report):
+        """Record an independent review of one generated view via a trusted host."""
+        inputs = dict(contract)
+        revision = inputs.pop("revision")
+        if fingerprint(inputs) != revision or any(
+            item.get("unverified") for item in inputs["observed"]
+        ):
+            raise ValueError("Changed or unverified view")
+        fields = ("risk", "evidence", "improvement", "verification", "disposition",
+                  "cost", "performance", "security", "maintenance")
+        if any(not isinstance(report.get(k), str) or not report[k].strip() for k in fields):
+            raise ValueError("Complete the independent findings and trade-offs")
+        self.review(author, reviewer, inputs["id"], revision,
+                    json.dumps({k: report[k] for k in fields[:5]}, ensure_ascii=False),
+                    json.dumps({k: report[k] for k in fields[5:]}, ensure_ascii=False),
+                    report["verification"])
+
+    def history(self, view, revision):
+        record = self.findings(view, revision)
+        with sqlite3.connect(self.db) as db:
+            return [row[0] for row in db.execute(
+                "SELECT action FROM decisions WHERE review=? ORDER BY rowid",
+                (fingerprint(record),)
+            )]
+
     def review(
         self, author, reviewer, view, revision, evidence, alternatives, verification
     ):
@@ -60,7 +89,12 @@ class DecisionStore:
         if not record or action not in ("approve", "defer", "revise"):
             raise ValueError("Missing review or unknown decision")
         method = self.policy.approve if action == "approve" else self.policy.revoke
-        return method(owner, "architecture", view, fingerprint(record))
+        digest = fingerprint(record)
+        result = method(owner, "architecture", view, digest)
+        with sqlite3.connect(self.db) as db:
+            db.execute("INSERT INTO decisions VALUES(?,?,?)",
+                       (digest, action, result["reference"]))
+        return result
 
     def check(self, owner, task, inputs):
         if not all(
