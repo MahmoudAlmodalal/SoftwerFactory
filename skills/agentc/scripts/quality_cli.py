@@ -126,11 +126,17 @@ def verify(args):
         lambda rev, role, requirements: plan["reviews"].get(role),
         fixture_only=True, timeout=plan.get("timeout", 10),
     )
+    if "static_preview" in plan:
+        from web_preview import StaticBrowser
+        preview = plan["static_preview"]
+        provider = StaticBrowser(provider, revision["candidate"],
+                                 preview["index_sha256"], preview["version"])
     result = quality.verify(policy, revision, plan["attempt"], provider)
     # Local mirror refs and reviews cannot authorize a remote merge or publication.
     return dict(mode="local", status=result["status"], gates=result.get("gates", {}),
                 failed=result.get("failed", {}), revision=result.get("revision"),
-                audit=result.get("audit"), merge_allowed=False)
+                audit=result.get("audit"), screenshot_sha256=result.get("screenshot_sha256"),
+                merge_allowed=False)
 
 
 def main(argv):
@@ -152,7 +158,7 @@ def main(argv):
     try:
         report = github_status(args) if status else verify(args)
         code = 0 if status or report["status"] == "passed" else 1
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, Blocked,
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
             sqlite3.Error, subprocess.SubprocessError):
         report = {"status": "blocked", "merge_allowed": False}
         code = 2

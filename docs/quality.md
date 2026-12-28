@@ -204,3 +204,21 @@ Each change to the plan requires a matching approval. The CLI reads the named
 refs, rechecks policy, approval and plan before and after evaluation, and
 requires ordered parents of the pinned candidate. It only runs local checks.
 It does not start a repair, allocate another attempt or change subscription budgets.
+
+### معاينة موقع التسليم الثابت
+
+لعقد ويب مع `preview=true` وموارد Chromium وPlaywright المذكورة أعلاه،
+أضف هذا الحقل إلى الخطة **قبل** اعتماد بصمتها.
+
+```python
+plan["static_preview"] = dict(index_sha256=approved_page_sha256, version=2)
+```
+
+يقرأ `StaticBrowser` ملف `handover/index.html` من كائن Git المثبّت للمرشّح.
+يجب أن يطابق بصمة الصفحة المعتمدة، وألا يتجاوز ٢٥٦ كيبيبايت وأن يلتزم
+ببنية HTML النصية في [دليل التشغيل](operations.md). يعمل Chromium في سياق
+مؤقت مع عزل المتصفح ومنع الشبكة وJavaScript الخاص بالصفحة. يفحص ظهور
+عنوان الإصدار وأخطاء الصفحة وسجل المتصفح، ويخفي النصوص قبل التقاط الصورة.
+يُحتفظ ببصمة الصورة وحدها بعد إغلاق المعاينة. لا تُعفي هذه المعاينة من
+فحوص الرحلة وإمكانية الوصول والأداء. تحتاج التطبيقات التفاعلية إلى مزوّد
+مستقل. لا تُقبل روابط عامة أو صفحة تُقرأ من نسخة العمل القابلة للتعديل.
