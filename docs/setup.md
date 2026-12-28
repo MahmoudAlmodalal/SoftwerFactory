@@ -11,7 +11,7 @@ python3 setup_agentc.py --project "$P" --apply
 python3 setup_agentc.py doctor --project "$P"
 ```
 
-1. توقّف بعد أول أمر معاينة لمراجعة التغييرات. إن غابت PyYAML جهّز بيئة Python معزولة بعد الموافقة، وثبّت الحزمة فيها عبر `python3 -m pip install PyYAML`. لا ينزّل المثبّت شيئاً. اختر مضيفاً واحداً بإضافة `--host codex` أو `--host claude` لكل أمر، وإلا سيُنشئ الرابطين معاً.
+1. توقّف بعد أول أمر معاينة وراجع `changes` لمعرفة الملفات والروابط التي ستُنشأ أو تُزال. إذا كان القسم فارغاً، راجع `required` للتمييز بين تعذّر التغيير وعدم الحاجة إليه. إن غابت PyYAML جهّز بيئة Python معزولة بعد الموافقة، وثبّت الحزمة فيها عبر `python3 -m pip install 'PyYAML>=6,<7'`. لا ينزّل المثبّت شيئاً. اختر مضيفاً واحداً بإضافة `--host codex` أو `--host claude` لكل أمر، وإلا سيُنشئ الرابطين معاً.
 2. نفّذ الأمر مع `--apply` عند الموافقة فقط. تنسخ العملية المهارة والكتالوج والحزم وأدوات العرض إلى `.agentc/setup-…`، وتربط المضيفين بالنسخة نفسها عبر `.agentc/current`. لا تعدّل الإعدادات العامة. استبعد بيانات العميل في `.agentc/` من النشر.
 3. راجع تقرير `doctor`. تعني `installed: true` سلامة ملفات النسخة والروابط، وتشير `hosts` إلى توفر أوامر المضيفين فقط. راجع `required` عند الفشل. إذا كانت أدوات `optional` ناقصة فستبقى ملفات Mermaid قابلة للتعديل ويمكنك متابعة المقابلة. راجع [أدوات الرسم](../README.md) إذا رغبت في إنشاء المعرض.
 4. افتح مجلد العميل في جلسة جديدة في Codex واكتب `$agentc أريد نظام مواعيد، اسألني ثم أرني مخطط السياق`. في Claude Code ابدأ بـ `/agentc`. حدّد المستخدمين وماذا يحدث عند تعارض حجزين. لمشروع قائم، اطلب «استلم المشروع القائم واستعرض التقنيات والتعارضات قبل التعديل». راجع الأدلة وصحّح الاستنتاجات. لا تشارك أسراراً.
@@ -20,9 +20,9 @@ python3 setup_agentc.py doctor --project "$P"
 
 ## English
 
-Use a trusted checkout on Linux with Python 3.10+, PyYAML and symlink support. Close active sessions during changes. In the checkout root, run the three commands above one at a time. Set `P` to a separate existing project directory, empty for a new idea or a working copy for adoption. Avoid your home and the factory checkout. If PyYAML is missing, approve and run `python3 -m pip install PyYAML` in your chosen virtual environment. Setup downloads nothing.
+Use a trusted checkout on Linux with Python 3.10+, PyYAML and symlink support. Close active sessions during changes. In the checkout root, run the three commands above one at a time. Set `P` to a separate existing project directory, empty for a new idea or a working copy for adoption. Avoid your home and the factory checkout. If PyYAML is missing, approve and run `python3 -m pip install 'PyYAML>=6,<7'` in your chosen virtual environment. Setup downloads nothing.
 
-1. **Preview.** Check `required`, the snapshot path and the proposed host links. For a single host, append `--host codex` or `--host claude` to every command. The default selects both.
+1. **Preview.** Check `required`, the snapshot path and the proposed host links. The `changes` object lists paths relative to each snapshot, host links relative to the project and the operation on the current pointer. It stays empty for diagnostics, blocked actions and unchanged installations. If `directories` is false, inspect parent paths for ordinary files blocking setup. For a single host, append `--host codex` or `--host claude` to every command. The default selects both.
 2. **Install.** Only add `--apply` after reviewing the preview. A single local snapshot contains the shared skill, scripts, catalog, packs and renderer. Both links use `.agentc/current`. Global settings stay untouched. Keep `.agentc/` and private answers out of published files.
 3. **Check.** Run `doctor` without `--apply`. It returns success for intact installed files and links with required prerequisites. `matches_source` compares the snapshot with this checkout. Host and optional tool checks report local presence only. They do not launch hosts or validate login, tool versions or rendering. For an optional gallery, use Node 22 with zlib.crc32, Chromium and the [pinned rendering dependencies](../README.md). Missing tools leave editable Mermaid sources.
 4. **Start or adopt.** Open the client folder in a fresh session. In Codex type `$agentc Interview me about a booking app and propose a context diagram`. For Claude Code start with `/agentc`. Explain who books and how simultaneous bookings should work. For an existing project ask “Adopt this existing project and show me technology evidence and conflicts before changes.” Correct assumptions and ask to save. Keep credentials out of answers.
@@ -59,6 +59,18 @@ Run upgrade from the new checkout. Keep the earlier checkout to roll back with t
 python3 setup_agentc.py uninstall --project "$P"
 python3 setup_agentc.py uninstall --project "$P" --apply
 ```
+
+## اختبار التثبيت | Setup checks
+
+شغّل الاختبارات في نسخة المصدر الكاملة. تحقّق من نجاح حالات تصدير المعرض فعلياً، فقد يتخطّاها المشغّل عند غياب أدوات الرسم. تستخدم التجارب مساري المهارة المحليين دون استدعاء اشتراكات المضيفين. راجع [حدود الدعم والتراخيص](license-review.md).
+
+```bash
+python3 -B -m unittest discover -s tests -p test_setup.py -v
+python3 -B -m unittest discover -s tests -p test_views.py -v
+./agentc hosts status --json
+```
+
+In a full checkout, run the two suites with the [rendering tools](../README.md) available. Check for skipped browser tests. The installed alias test saves a synthetic brief in a fresh process, resumes via the other alias and exports feedback in an offline browser for new and existing projects. It verifies the exported revision and the retained discovery files after uninstall. Setup tests also exercise missing dependencies, a blocked directory, interrupted upgrade and preservation of modified files. Run the separate live-host review with approved host access and [subscription controls](subscriptions.md). Retain redacted results against the exact archive as described in [qualification](qualification.md).
 
 ## تأهيل الحزمة | Package qualification
 

@@ -63,6 +63,8 @@ def build():
     include("agentc")
     include("evidence.py")
     include("docs/qualification.md")
+    include("docs/license-review.md")
+    include("docs/journey-validation.md")
     include("docs/benchmark-cases.json")
     for entry in ("README.md", "bookings.py", "legacy.py", "exam.py", "exam.html", "sw.js"):
         include("examples/pilots/" + entry)

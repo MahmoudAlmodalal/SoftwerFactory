@@ -2,6 +2,8 @@
 
 ## v1.0.0-rc.1 candidate · Unreleased
 
+- Preview installation changes and reject blocked paths before writing. Exercise cross-host gallery export, two local recovery journeys and protected factory reviews. See [journey results](docs/journey-validation.md) and [license review](docs/license-review.md).
+- Detect writes during benchmark previews. The suite digest changed. Review and approve the new proposal before collecting measurements.
 - Added Arabic and JSON factory diagnostics, guarded dispatch and resumption, scoped file creation, tracker status, local candidate verification, benchmark queuing and signed release qualification.
 - Revalidate sensitive tracker bindings, deployment policy, active repairs and independent review identities. Preserve the previous checkout and matching coordinator DB before using the new trial tables. Reconcile open trials before restoring a backup.
 - Added synthetic exam and booking pilots. Mobile coverage uses Chromium emulation. Live hosts, private GitHub delivery, an independent license review, measured comparison and a protected self-update remain required.

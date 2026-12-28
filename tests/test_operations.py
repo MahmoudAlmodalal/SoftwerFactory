@@ -34,25 +34,31 @@ class ReleaseRemote(CandidateRemote):
         return super().request(method, path, data)
 
 
-class ReleaseTests(unittest.TestCase):
+class ReleaseFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         project = self.root / "repo"
         project.mkdir()
+        self.project = project
+
+    def prepare_release(self, files):
+        project = self.project
         subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        if (project / "package.json").exists():
+            subprocess.run(["git", "add", "package.json"], cwd=project, check=True)
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.test",
                         "commit", "--allow-empty", "-qm", "base"], cwd=project, check=True)
         self.remote = ReleaseRemote(project)
         self.addCleanup(self.remote.close)
         self.policy = Policy(self.root / "store", project)
         self.policy.configure("owner", "v1")
-        self.page = b"<h1>Release 2</h1>"
+        self.page = files["index.html"]
         git = self.remote.git
+        git("read-tree", self.remote.refs["main"])
         for name in delivery.SITE_FILES:
-            blob = git("hash-object", "-w", "--stdin",
-                       data=self.page if name == "index.html" else name.encode())
+            blob = git("hash-object", "-w", "--stdin", data=files[name])
             git("update-index", "--add", "--cacheinfo", "100644", blob, "handover/" + name)
         base = self.remote.refs["main"]
         head = git("commit-tree", git("write-tree"), "-p", base, "-m", "prepare")
@@ -67,14 +73,24 @@ class ReleaseTests(unittest.TestCase):
                                         state="APPROVED", commit_id=head))
         revision = self.flow.release_candidate("R2")
 
+        expected = self.page.decode()
+        repository = self.remote.gitdir
+
         class Evaluator(Provider):
+            def scenario(self, version, requirement, data):
+                if version == "broken":
+                    return "Missing page"
+                if version == "reference":
+                    return expected
+                return delivery.site(repository, version)["index.html"]
+
             def check(self, candidate, name):
                 return candidate == revision["candidate"]
 
         self.provider = Evaluator()
         contract = dict(developer="worker", evaluator="external", workflow="pilot", risks=[],
                         exemptions={}, platform="web", preview=False, requirements={"R": "page"},
-                        cases=[dict(requirement="R", data="private", expected=[201, 409])])
+                        cases=[dict(requirement="R", data="private", expected=expected)])
         self.pin = quality.seal(self.policy, contract, "broken", "reference",
                                 self.provider)["acceptance"]
         self.provider.revision = dict(revision, acceptance=self.pin, policy="v1")
@@ -90,6 +106,14 @@ class ReleaseTests(unittest.TestCase):
         return operations.stage_candidate(
             self.remote.gitdir, 2, self.policy, self.flow, "R2", self.provider, self.pin,
             self.migration, checks or self.checks, attempt=1)
+
+
+class ReleaseTests(ReleaseFixture):
+    def setUp(self):
+        super().setUp()
+        files = {name: name.encode() for name in delivery.SITE_FILES}
+        files["index.html"] = b"<h1>Release 2</h1>"
+        self.prepare_release(files)
 
     def test_candidate_to_approved_artifact_and_clean_install(self):
         package, report = self.stage()

@@ -137,3 +137,62 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(result["status"], "escalate")
         self.assertEqual(result["failed"]["acceptance"], ["combined"])
         self.assertFalse(result["merge_allowed"])
+
+    def test_factory_skill_update_requires_pinned_alias_mode_and_independent_review(self):
+        f = self.fixture
+        f.git("checkout", "-qb", "factory", f.base)
+        skill = f.repo / "skills/agentc/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("# Interview\n")
+        for host in (".agents", ".claude"):
+            alias = f.repo / host / "skills/agentc"
+            alias.parent.mkdir(parents=True)
+            alias.symlink_to("../../skills/agentc")
+        f.git("add", ".")
+        f.git("commit", "-qm", "factory baseline")
+        base = f.git("rev-parse", "HEAD")
+        f.git("checkout", "-qb", "docs/T90")
+        text = "# Interview\nResume with --request resume\n"
+        skill.write_text(text)
+        f.git("commit", "-qam", "document resumption")
+        head = f.git("rev-parse", "HEAD")
+        f.git("checkout", "-q", "factory")
+        f.git("merge", "--no-ff", "-qm", "candidate", "docs/T90")
+        pins = self.plan["revision"]
+        pins.update(base=base, head=head, candidate=f.git("rev-parse", "HEAD"))
+        for key, ref in self.plan["refs"].items():
+            f.git("update-ref", ref, pins[key])
+        f.contract.update(requirements={"R": "Document read-only interview resumption"},
+                          cases=[dict(requirement="R", data={"path": "skills/agentc/SKILL.md"},
+                                      expected=text)])
+        provider = quality_cli.LocalProvider(f.repo, "operator", pins.copy, {},
+                                             quality_cli.file_scenario, factory_aliases=True)
+        pins["acceptance"] = quality.seal(self.policy, f.contract, base, head, provider)["acceptance"]
+        checks = {
+            "format": "s.endswith('\\n')",
+            "lint": "s.startswith('# Interview')",
+            "unit": "s.count('--request resume') == 1",
+            "regression": "json.loads(Path('settings.json').read_text())['capacity'] == 0",
+            "secrets": "'AGENTC_TEST_SECRET=' not in s",
+            "journey": "not Path('.agents').exists() and not Path('.claude').exists()",
+            "command": "s.splitlines()[-1].endswith('--request resume')",
+        }
+        self.plan["checks"] = {
+            name: test_quality_integration.check(
+                "s = Path('skills/agentc/SKILL.md').read_text()\nassert " + condition)
+            for name, condition in checks.items()
+        }
+        self.approve()
+        self.assertFalse(invoke(self.args, 2)["merge_allowed"])
+        self.plan["factory_aliases"] = True
+        self.path.write_text(json.dumps(self.plan))
+        self.assertEqual(invoke(self.args, 2)["status"], "blocked")
+        self.approve()
+        result = invoke(self.args)
+        self.assertEqual(result["gates"], dict.fromkeys(quality.CHECKS, "passed"))
+        self.assertFalse(result["merge_allowed"])
+        self.plan["reviews"]["combined"]["session"] = f.contract["developer"]
+        self.approve()
+        self.assertEqual(invoke(self.args, 1)["failed"]["acceptance"], ["combined"])
+        f.git("update-ref", self.plan["refs"]["head"], base)
+        self.assertEqual(invoke(self.args, 1)["status"], "stale")
