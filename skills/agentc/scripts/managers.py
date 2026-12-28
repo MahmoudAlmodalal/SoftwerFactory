@@ -1,10 +1,13 @@
 """Local routing, redacted readiness and opt-in MCP stdio handshake."""
 
+import hashlib
 import json
 import os
+import re
 import selectors
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -16,7 +19,13 @@ except ImportError:
     except ImportError:
         tomllib = None
 
-TOOLS = ("codex", "claude", "gemini", "opencode")
+TOOL_CONFIGS = {
+    "codex": ".codex/config.toml",
+    "claude": ".claude.json",
+    "gemini": ".gemini/settings.json",
+    "opencode": ".config/opencode/opencode.json",
+}
+TOOLS = tuple(TOOL_CONFIGS)
 SERVERS = {
     "playwright-mcp": "playwright",
     "github-mcp-server": "github",
@@ -26,12 +35,28 @@ SERVERS = {
 }
 
 
-def team(plan, prefs):
+def team(plan, prefs, home=None):
     detected = [x for x in TOOLS if shutil.which(x)]
     allowed = prefs.get("allowed", list(TOOLS))
     if not isinstance(allowed, list) or any(x not in TOOLS for x in allowed):
         raise ValueError("Invalid routing allowlist")
-    pool = [x for x in dict.fromkeys(allowed) if x in detected]
+    unavailable = prefs.get("unavailable", [])
+    if not isinstance(unavailable, list) or any(x not in TOOLS for x in unavailable):
+        raise ValueError("Invalid unavailable tools")
+    pool = [x for x in dict.fromkeys(allowed) if x in detected and x not in unavailable]
+    scores = prefs.get("scores", {})
+    if not isinstance(scores, dict) or any(
+        k not in TOOLS or type(v) not in (int, float) or not 0 <= v <= 100
+        for k, v in scores.items()
+    ):
+        raise ValueError("Tool scores must be in [0, 100]")
+    costs = prefs.get("costs", {})
+    if not isinstance(costs, dict) or any(
+        k not in TOOLS or type(v) not in (int, float) or not 0 <= v < float("inf")
+        for k, v in costs.items()
+    ):
+        raise ValueError("Tool costs must be finite and nonnegative")
+    pool.sort(key=lambda x: (-scores.get(x, 0), costs.get(x, float("inf"))))
     roles = {"Planner", "Developer", "Reviewer"}
     roles.update(item["role"] for item in plan["proposals"])
     overrides = prefs.get("assign", {})
@@ -64,19 +89,83 @@ def team(plan, prefs):
         )
     return {
         "detected": detected,
+        "readiness": {
+            name: {
+                "detected": name in detected,
+                "configured": (home / path).is_file() if home else None,
+                "connected": False,
+                "authorized": False,
+            }
+            for name, path in TOOL_CONFIGS.items()
+        },
+        "ranked": pool,
+        "blocked": not pool,
         "roles": members,
         "token_limit": budget,
         "execution": "proposal-only",
     }
 
 
-def servers(home):
+def assign(work):
+    """Allocate the total ceiling once, including planning and review tasks."""
+    team_plan = work["team"]
+    roles = {r["role"]: r for r in team_plan["roles"]}
+    tasks = work["backlog"]["tasks"]
+    budget = team_plan["token_limit"]
+    if budget and budget < len(tasks):
+        raise ValueError("Token budget cannot cover all tasks")
+    for i, t in enumerate(tasks):
+        role = roles[t["role"]]
+        t["tool"] = role["tool"]
+        t["session"] = role["session"]
+        t["token_ceiling"] = (
+            budget // len(tasks) + int(i < budget % len(tasks)) if budget else None
+        )
+
+
+def fallback(task, team_plan, accounts):
+    """Reassign after quota exhaustion using trusted, current account evidence."""
+    ceiling = task.get("token_ceiling")
+    used = task.get("tokens_used")
+    if type(ceiling) is not int or type(used) is not int or not 0 <= used < ceiling:
+        raise PermissionError("No verified remaining task budget")
+    exhausted = [*task.get("exhausted", []), task["tool"]]
+    for tool in team_plan["ranked"]:
+        account = accounts.get(tool, {})
+        if (
+            tool in TOOLS
+            and tool not in exhausted
+            and account.get("auth") == "subscription"
+            and account.get("confirmed") is True
+            and account.get("available") is True
+        ):
+            return {
+                **task,
+                "tool": tool,
+                "exhausted": exhausted,
+                "tokens_remaining": ceiling - used,
+            }
+    raise PermissionError("No approved subscription fallback available")
+
+
+def _project_settings(home, root):
+    key = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+    path = home.resolve() / ".agentc" / "integrations" / (key + ".json")
+    if path.resolve() != path or path.is_relative_to(root.resolve()):
+        raise ValueError("Expected private settings outside the project")
+    return path
+
+
+def servers(home, root=None):
     configs = {}
     errors = []
-    for path, key, loader in [
+    sources = [
         (home / ".claude.json", "mcpServers", json),
         (home / ".codex/config.toml", "mcp_servers", tomllib),
-    ]:
+    ]
+    if root is not None and not home.resolve().is_relative_to(root.resolve()):
+        sources.append((_project_settings(home, root), "mcpServers", json))
+    for path, key, loader in sources:
         if not path.is_file():
             continue
         try:
@@ -92,8 +181,19 @@ def servers(home):
     return configs, errors
 
 
-def integrations(plan, home):
-    config, errors = servers(home)
+def _credentials(row):
+    names = row.get("env_vars", [])
+    if not isinstance(names, list):
+        raise TypeError("Invalid environment references")
+    if "bearer_token_env_var" in row:
+        names = [*names, row["bearer_token_env_var"]]
+    if any(not isinstance(n, str) or not n.isidentifier() for n in names):
+        raise ValueError("Invalid environment references")
+    return {n: os.environ[n] for n in names}
+
+
+def integrations(plan, home, root=None):
+    config, errors = servers(home, root)
     output = []
     for item in plan["proposals"]:
         if item["kind"] != "MCP":
@@ -102,35 +202,113 @@ def integrations(plan, home):
         name = next((k for k in [name, item["id"]] if k in config), name)
         row = config.get(name, (None, {}))[1]
         status = "not-configured"
-        if row:
-            cmd = row.get("command")
+        cmd = row.get("command")
+        detected = bool(
+            isinstance(cmd, str) and cmd and "\0" not in cmd and shutil.which(cmd)
+        )
+        if name in config:
             if row.get("enabled") is False or row.get("disabled") is True:
                 status = "disabled"
             elif row.get("url"):
                 status = "remote-unverified"
-            elif isinstance(cmd, str) and cmd and shutil.which(cmd):
+            elif detected:
                 status = "command-found"
             else:
                 status = "missing-command"
+            if status in ("command-found", "remote-unverified"):
+                try:
+                    if not all(_credentials(row).values()):
+                        status = "missing-credentials"
+                except (TypeError, ValueError, KeyError):
+                    status = "missing-credentials"
         output.append(
-            {"id": item["id"], "server": name, "status": status, "connected": False}
+            {
+                "id": item["id"],
+                "server": name,
+                "status": status,
+                "detected": detected,
+                "configured": name in config,
+                "connected": False,
+                "authorized": False,
+            }
         )
     return {"servers": output, "unreadable": errors}
 
 
+def setup_mcp(spec, root, home, approval=None, timeout=8):
+    """Preview a project override, probe it in memory, then commit atomically."""
+    path = _project_settings(home, root)
+    if not isinstance(spec, dict) or set(spec) - {"name", "command", "env_vars"}:
+        raise ValueError("Only name, command and environment names are accepted")
+    name, cmd = spec.get("name"), spec.get("command")
+    names = spec.get("env_vars", [])
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
+        or not isinstance(cmd, str)
+        or not Path(cmd).is_absolute()
+        or Path(cmd).resolve().is_relative_to(root.resolve())
+        or not shutil.which(cmd)
+        or not isinstance(names, list)
+        or any(not isinstance(n, str) or not n.isidentifier() for n in names)
+    ):
+        raise ValueError(
+            "Expected server name, absolute external executable and environment names"
+        )
+    previous = path.read_bytes() if path.exists() else b'{"mcpServers":{}}'
+    rows = json.loads(previous)["mcpServers"]
+    before = rows.get(name)
+    row = {"command": cmd, "env_vars": names}
+    preview = {
+        "project": str(root.resolve()),
+        "before": {
+            "name": name,
+            "command": before["command"],
+            "env_vars": before["env_vars"],
+        }
+        if before
+        else None,
+        "after": {"name": name, **row},
+        "permissions": ["start-stdio", "initialize", "tools/list"],
+        "executable_sha256": hashlib.sha256(Path(cmd).read_bytes()).hexdigest(),
+    }
+    digest = hashlib.sha256(
+        previous + json.dumps(preview, sort_keys=True).encode()
+    ).hexdigest()
+    if approval is None:
+        return {**preview, "digest": digest}
+    if approval != digest:
+        raise ValueError("Setup requires approval of the current preview")
+    result = _probe(name, root, home, path, row, timeout)
+    rows[name] = row
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        staged = Path(out.name)
+    try:
+        staged.write_text(json.dumps({"mcpServers": rows}))
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return result
+
+
 def probe(name, root, home, timeout=8):
     """Start one explicitly named user-configured local server. No tool calls."""
-    config, _ = servers(home)
+    config, _ = servers(home, root)
     if name not in config:
         raise ValueError("Not configured in user settings")
     path, row = config[name]
+    return _probe(name, root, home, path, row, timeout)
+
+
+def _probe(name, root, home, path, row, timeout):
     cmd = row.get("command", "")
-    exe = shutil.which(cmd)
+    exe = shutil.which(cmd) if isinstance(cmd, str) and "\0" not in cmd else None
     args = row.get("args", [])
     if (
-        path.resolve().is_relative_to(root)
+        path.resolve().is_relative_to(root.resolve())
         or not exe
-        or Path(exe).resolve().is_relative_to(root)
+        or Path(exe).resolve().is_relative_to(root.resolve())
         or not isinstance(args, list)
         or not all(isinstance(s, str) for s in args)
         or row.get("enabled") is False
@@ -141,6 +319,13 @@ def probe(name, root, home, timeout=8):
             "Probe requires an enabled user-owned stdio server outside the project"
         )
     env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG") if k in os.environ}
+    try:
+        credentials = _credentials(row)
+    except KeyError:
+        raise ValueError("Missing credentials") from None
+    if not all(credentials.values()):
+        raise ValueError("Missing credentials")
+    env.update(credentials)
     env.update(row.get("env", {}))
     with (
         subprocess.Popen(
@@ -177,6 +362,8 @@ def probe(name, root, home, timeout=8):
                     continue
                 line, buf = buf.split(b"\n", 1)
                 reply = json.loads(line)
+                if not isinstance(reply, dict):
+                    raise TypeError("Invalid MCP response")
                 if reply.get("id") == num:
                     if not isinstance(reply.get("result"), dict):
                         raise ValueError("MCP request failed")
@@ -193,17 +380,73 @@ def probe(name, root, home, timeout=8):
                 },
                 1,
             )
-            if not hello.get("protocolVersion"):
+            protocol = hello.get("protocolVersion")
+            capabilities = hello.get("capabilities", {"tools": {}})
+            if (
+                not isinstance(protocol, str)
+                or not re.fullmatch(r"\d{4}-\d\d-\d\d", protocol)
+                or not isinstance(capabilities, dict)
+            ):
                 raise ValueError("Invalid MCP initialization")
             send("notifications/initialized", {})
-            tools = send("tools/list", {}, 2).get("tools")
+            tools = (
+                send("tools/list", {}, 2).get("tools")
+                if "tools" in capabilities
+                else []
+            )
             if not isinstance(tools, list):
                 raise TypeError("Invalid MCP tools list")
             return {
                 "server": name,
                 "connected": True,
+                "authorized": False,
+                "capabilities": sorted(
+                    {"tools", "resources", "prompts", "logging"} & capabilities.keys()
+                ),
                 "tool_count": len(tools),
-                "protocol": hello["protocolVersion"],
+                "protocol": protocol,
             }
         finally:
             p.kill()
+
+
+def choose_connector(operation, candidates):
+    """Select one scoped grant without contacting any service."""
+    if (
+        not isinstance(operation, dict)
+        or any(
+            not isinstance(operation.get(k), str) or not operation[k].strip()
+            for k in ("project", "task", "scope")
+        )
+        or not isinstance(candidates, list)
+    ):
+        raise ValueError("Expected a project, task, scope and list of connectors")
+    eligible = []
+    for row in candidates:
+        if not isinstance(row, dict):
+            raise TypeError("Invalid connector")
+        scopes = row.get("scopes")
+        cost, reliability = row.get("context_cost"), row.get("reliability")
+        if (
+            row.get("kind") in ("MCP", "CLI", "API")
+            and row.get("project") == operation["project"]
+            and row.get("task") == operation["task"]
+            and row.get("connected") is True
+            and row.get("authorized") is True
+            and isinstance(scopes, list)
+            and all(isinstance(s, str) for s in scopes)
+            and operation["scope"] in scopes
+            and type(cost) in (int, float)
+            and 0 <= cost < float("inf")
+            and type(reliability) in (int, float)
+            and 0 <= reliability <= 1
+        ):
+            eligible.append((len(set(scopes)), cost, -reliability, row["kind"]))
+    if not eligible:
+        raise PermissionError("No connected connector authorized for this operation")
+    return min(eligible)[-1]
+
+
+def dispatch(operation, candidates, send):
+    """Send once. A denial or ambiguous result must reach the caller unchanged."""
+    return send(choose_connector(operation, candidates), operation)
