@@ -1,9 +1,11 @@
-"""Offline evaluator for trusted, externally recorded AgentC quality fixtures."""
+"""Five quality gates. The CLI reads fixtures. The operator API runs checks."""
 
 import argparse
 import hashlib
 import json
 import re
+import tempfile
+from types import SimpleNamespace
 from pathlib import Path
 
 
@@ -84,12 +86,17 @@ CHECKS = {
 }
 
 
-def review(contract, evidence, failed, advice, blockers):
+def reviewers(contract):
     roles = ["combined"] if contract["workflow"] == "pilot" else ["spec", "code"]
     if set(contract["risks"]) & {"auth", "access"}:
         roles.append("security")
     if "ui" in contract["risks"]:
         roles.append("ux")
+    return roles
+
+
+def review(contract, evidence, failed, advice, blockers):
+    roles = reviewers(contract)
     sessions = {contract["developer"], contract["evaluator"]}
     for role in roles:
         row = evidence.get("reviews", {}).get(role, {})
@@ -118,7 +125,10 @@ def review(contract, evidence, failed, advice, blockers):
 
 
 def evaluate(args, contract, pin):
-    evidence = external(args.evidence, args.project)
+    return _decide(args, contract, pin, external(args.evidence, args.project))
+
+
+def _decide(args, contract, pin, evidence):
     revision = {key: getattr(args, key) for key in REVISION}
     if not all(
         value and value.strip() for value in revision.values()
@@ -183,6 +193,89 @@ def evaluate(args, contract, pin):
         "exemptions": exemptions,
         "screenshot_sha256": screenshot,
     }
+
+
+def isolated_check(files, command, timeout=10):
+    """Run a trusted single-process check against a private disposable copy."""
+    import isolation
+
+    with tempfile.TemporaryDirectory() as root:
+        for name, content in files.items():
+            path = Path(name)
+            if path.is_absolute() or ".." in path.parts or str(path) != name:
+                raise ValueError("Unsafe candidate path")
+            target = Path(root) / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        return isolation.run(root, command, timeout)["status"] == "passed"
+
+
+def seal(policy, contract, before, reference, provider):
+    """Exercise the baseline and reference independently before dispatch."""
+    if not before or not reference or before == reference or provider.identity != contract["evaluator"]:
+        raise PermissionError("Separate references and a trusted evaluator required")
+    private = json.loads(json.dumps(contract))
+    private["sources"] = [before, reference]
+    for case in private["cases"]:
+        case["before"] = provider.scenario(before, case["requirement"], case["data"])
+        case["reference"] = provider.scenario(reference, case["requirement"], case["data"])
+    public = freeze(private)
+    target = policy.vault / (public["acceptance"] + ".contract")
+    with tempfile.NamedTemporaryFile(mode="w", dir=policy.vault, delete=False) as stream:
+        json.dump(private, stream)
+    Path(stream.name).replace(target)
+    return public
+
+
+def verify(policy, revision, attempt, provider):
+    """Collect independent evidence against one current merged candidate."""
+    pin = revision["acceptance"]
+    if not re.fullmatch("[0-9a-f]{64}", pin) or type(attempt) is not int or not 1 <= attempt <= 3:
+        raise ValueError("Invalid acceptance or attempt")
+    contract = json.loads((policy.vault / (pin + ".contract")).read_text())
+    if freeze(contract)["acceptance"] != pin or provider.identity != contract["evaluator"]:
+        raise PermissionError("Stale acceptance or untrusted evaluator")
+    if set(revision) != set(REVISION) or not all(v.strip() for v in revision.values()):
+        raise ValueError("Missing revision")
+    if provider.current() != revision:
+        return {"status": "stale", "merge_allowed": False}
+    candidate = revision["candidate"]
+    checks = {}
+    evidence = dict(checks=checks, evaluator=provider.identity, revision=revision.copy())
+    names = [name for group in CHECKS.values() for name in group]
+    names.append(PLATFORMS[contract["platform"]])
+    for name in names:
+        if name not in contract["exemptions"]:
+            passed = provider.check(candidate, name) is True
+            checks[name] = "passed" if passed else "failed"
+    if contract["platform"] == "web":
+        evidence["page_errors"] = provider.page_errors(candidate)
+    if contract["preview"]:
+        with provider.preview(candidate) as preview:
+            screenshot = preview.redacted_screenshot()
+            if preview.isolated is True and isinstance(screenshot, bytes) and screenshot:
+                evidence["preview"] = dict(
+                    isolated=True, available=True, redacted=True,
+                    screenshot_sha256=hashlib.sha256(screenshot).hexdigest(),
+                )
+        if "preview" in evidence:
+            evidence["preview"]["removed"] = preview.removed is True
+    evidence["outcomes"] = [
+        provider.scenario(candidate, case["requirement"], case["data"])
+        for case in contract["cases"]
+    ]
+    args = SimpleNamespace(attempt=attempt, **revision)
+    result = _decide(args, contract, pin, evidence)
+    if "review-deferred" not in result["failed"]["acceptance"]:
+        evidence["reviews"] = {
+            role: provider.review(candidate, role, contract["requirements"].copy())
+            for role in reviewers(contract)
+        }
+        result = _decide(args, contract, pin, evidence)
+    if provider.current() != revision:
+        return {"status": "stale", "merge_allowed": False}
+    status = "passed" if result["merge_allowed"] else "failed"
+    return dict(result, mode="verified", audit=policy.record("check", status))
 
 
 def main():
