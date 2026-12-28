@@ -1,0 +1,162 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/agentc/scripts"))
+import isolation
+import subscription
+
+
+class Fixture:
+    def __init__(self):
+        self.account = {
+            "auth": "subscription",
+            "confirmed": True,
+            "available": True,
+            "approved": True,
+            "bounded": True,
+        }
+        self.output = {"files": {"x": "after\n"}, "evidence": ["example"]}
+        self.calls = []
+
+    def reserve(self, host, prompt, tokens):
+        return self.account
+
+    def run(self, argv, prompt, tokens):
+        self.calls.append((argv, json.loads(prompt), tokens))
+        # Simulate the CLI streams inside the credential-free worker jail.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "response").write_text(json.dumps(self.output))
+            code = """
+import json, sys
+message = open('response').read()
+usage = dict(input_tokens=6, output_tokens=4)
+with open('stream', 'w') as out:
+    def emit(**event):
+        print(json.dumps(event), file=out)
+    if sys.argv[1] == 'codex':
+        assert '--json' in sys.argv and 'read-only' in sys.argv
+        emit(type='item.completed', item=dict(type='agent_message', text=message))
+        emit(type='turn.completed', usage=usage)
+    else:
+        assert sys.argv[1] == 'claude' and sys.argv[sys.argv.index('--tools')+1] == ''
+        emit(type='result', subtype='success', is_error=False, result=message, usage=usage)
+"""
+            cmd = ["/usr/bin/python3", "-I", "-S", "-c", code, *argv]
+            if isolation.run(root, cmd)["status"] != "passed":
+                raise RuntimeError("fixture failed")
+            return (root / "stream").read_text()
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.runner = Fixture()
+        self.task = {
+            "id": "F1-build",
+            "tool": "codex",
+            "objective": "edit",
+            "feature": "F1",
+            "acceptance": "AC1",
+            "constraints": "local",
+            "artifacts": ["diff"],
+            "allowed_paths": ["x"],
+            "skills": ["format"],
+            "token_ceiling": 50,
+            "tokens_used": 10,
+            "attempts": [{"code": "private"}],
+        }
+
+    def execute(self):
+        return subscription.execute(
+            self.task,
+            {"x": "before\n", "private": "private"},
+            {"format": "style", "unused": "private"},
+            project_remaining=30,
+            runner=self.runner,
+        )
+
+    def test_both_hosts_return_reviewable_proposals_with_measured_usage(self):
+        for host in ("codex", "claude"):
+            self.task["tool"] = host
+            report = self.execute()
+            self.assertEqual(report["status"], "review")
+            self.assertEqual(report["tokens"], 10)
+            self.assertEqual(report["files"], ["x"])
+            self.assertIn("-before\n+after\n", report["patch"])
+            argv, prompt, cap = self.runner.calls[-1]
+            self.assertEqual((argv[0], cap), (host, 30))
+            self.assertNotIn("private", json.dumps(prompt))
+            self.assertEqual(prompt["skills"], {"format": "style"})
+
+    def test_only_trusted_reservation_can_authorize_execution(self):
+        self.task["approved"] = True
+        for mismatch in (
+            {"auth": "api"},
+            {"confirmed": 1},
+            {"available": False},
+            {"approved": False},
+            {"bounded": False},
+            {"api_key": "unused"},
+        ):
+            with patch.dict(self.runner.account, mismatch), self.assertRaises(
+                PermissionError
+            ):
+                self.execute()
+        for key in (
+            "OPENAI_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CODEX_API_KEY",
+            "ANTHROPIC_API_KEY",
+        ):
+            with patch.dict(os.environ, {key: "unused"}), self.assertRaises(
+                PermissionError
+            ):
+                self.execute()
+        for invalid in (
+            {"tool": "bash"},
+            {"tokens_used": 50},
+            {"tokens_used": -1},
+            {"token_ceiling": True},
+            {"allowed_paths": ["../x"]},
+            {"allowed_paths": ["/x"]},
+            {"allowed_paths": [".git/config"]},
+            {"skills": ["missing"]},
+            {"objective": {"extra": "private"}},
+            {"artifacts": ["test-results"]},
+        ):
+            with patch.dict(self.task, invalid), self.assertRaises(PermissionError):
+                self.execute()
+        self.assertEqual(self.runner.calls, [])
+
+    def test_refused_output_still_costs_tokens(self):
+        for invalid in (
+            {"files": {"../x": "escape"}},
+            {"files": {"y": "outside"}},
+            {"command": "sh"},
+            {"evidence": 1},
+        ):
+            with patch.dict(self.runner.output, invalid):
+                self.assertEqual(self.execute(), {"status": "blocked", "tokens": 10})
+
+    def test_unknown_usage_retains_reservation_without_retry(self):
+        for stream in (
+            "",
+            "bad",
+            '{"type":"turn.failed"}',
+            '{"type":"turn.completed"}',
+        ):
+            with patch.object(self.runner, "run", return_value=stream) as run:
+                self.assertEqual(self.execute(), {"status": "unknown", "tokens": 30})
+                run.assert_called_once()
+        with patch.object(self.runner, "run", side_effect=TimeoutError):
+            self.assertEqual(self.execute(), {"status": "unknown", "tokens": 30})
+        self.task["tokens_used"] = 45
+        self.assertEqual(self.execute(), {"status": "unknown", "tokens": 10})

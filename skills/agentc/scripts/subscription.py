@@ -1,0 +1,185 @@
+"""Subscription proposal adapters. Only a trusted caller can supply a runner."""
+
+import difflib
+import json
+import os
+import re
+import subprocess
+from pathlib import PurePosixPath
+
+COMMANDS = {
+    "codex": ("codex", "exec", "--ephemeral", "--sandbox", "read-only", "--json", "-"),
+    "claude": (
+        "claude",
+        "--print",
+        "--output-format",
+        "json",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+    ),
+}
+FIELDS = ("id", "objective", "feature", "acceptance", "constraints")
+
+
+def _response(host, stream):
+    if host == "codex":
+        events = [json.loads(line) for line in stream.splitlines()]
+        allowed = {"thread.started", "turn.started", "item.completed", "turn.completed"}
+        if any(e["type"] not in allowed for e in events) or any(
+            e["type"] == "turn.completed" for e in events[:-1]
+        ):
+            raise ValueError
+        messages = []
+        for event in events:
+            if event["type"] == "item.completed":
+                if event["item"]["type"] != "agent_message":
+                    raise ValueError
+                messages.append(event["item"]["text"])
+        result = events[-1]
+        if result["type"] != "turn.completed":
+            raise ValueError
+        message = messages[-1]
+    else:
+        result = json.loads(stream)
+        if (
+            result["type"] != "result"
+            or result["subtype"] != "success"
+            or result["is_error"] is not False
+        ):
+            raise ValueError
+        message = result["result"]
+    usage = result["usage"]
+    counts = [usage["input_tokens"], usage["output_tokens"]]
+    if host == "claude":
+        counts.extend(
+            usage.get(k, 0)
+            for k in ("cache_read_input_tokens", "cache_creation_input_tokens")
+        )
+    if any(type(n) is not int or n < 0 for n in counts) or not sum(counts):
+        raise ValueError
+    return message, sum(counts)
+
+
+def _scope(task, context, active_skills, project_remaining):
+    if task.get("tool") not in COMMANDS or any(
+        key.endswith(("_API_KEY", "_AUTH_TOKEN", "_BASE_URL"))
+        or key.startswith("CLAUDE_CODE_USE_")
+        for key in os.environ
+    ):
+        raise PermissionError("Unsupported host or ambiguous billing")
+    ceiling, used = task.get("token_ceiling"), task.get("tokens_used")
+    if (
+        not all(type(n) is int for n in (ceiling, used, project_remaining))
+        or not 0 <= used < ceiling
+        or project_remaining <= 0
+    ):
+        raise PermissionError("No verified budget")
+    paths = task.get("allowed_paths")
+    names = task.get("skills")
+    artifacts = task.get("artifacts")
+    if (
+        not all(isinstance(task.get(k), str) and task[k].strip() for k in FIELDS)
+        or not isinstance(artifacts, list)
+        or "diff" not in artifacts
+        or not all(isinstance(a, str) for a in artifacts)
+    ):
+        raise PermissionError("Expected a build task with a diff contract")
+    if not isinstance(paths, list) or not paths or not isinstance(names, list):
+        raise PermissionError("Missing scope")
+    for path in paths:
+        if (
+            not isinstance(path, str)
+            or not re.fullmatch(r"[\w./-]+", path)
+            or path.startswith("/")
+            or str(PurePosixPath(path)) != path
+            or path == "."
+            or {"..", ".git", ".agentc-data"} & set(PurePosixPath(path).parts)
+            or not isinstance(context.get(path), str)
+        ):
+            raise PermissionError("Unsafe or missing context")
+    if any(
+        not isinstance(name, str) or not isinstance(active_skills.get(name), str)
+        for name in names
+    ):
+        raise PermissionError("Missing active skill")
+    return min(ceiling - used, project_remaining)
+
+
+def execute(task, context, active_skills, *, project_remaining, runner):
+    """Submit a bounded proposal. Never open, apply or execute returned files."""
+    host = task["tool"]
+    limit = _scope(task, context, active_skills, project_remaining)
+    files = {path: context[path] for path in task["allowed_paths"]}
+    contract = {k: task[k] for k in (*FIELDS, "artifacts", "allowed_paths")}
+    prompt = json.dumps(
+        {
+            "task": contract,
+            "context": files,
+            "tokens": limit,
+            "skills": {name: active_skills[name] for name in task["skills"]},
+            "instruction": "Return only JSON with files (changed path to full text) and evidence (list of strings).",
+        },
+        sort_keys=True,
+    )
+    account = runner.reserve(host, prompt, limit)
+    flags = {"approved", "bounded", "confirmed", "available"}
+    if (
+        not isinstance(account, dict)
+        or set(account) != flags | {"auth"}
+        or account["auth"] != "subscription"
+        or not all(account[key] is True for key in flags)
+    ):
+        raise PermissionError(
+            "Verified subscription, consent and hard reservation required"
+        )
+    try:
+        message, tokens = _response(host, runner.run(COMMANDS[host], prompt, limit))
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        OSError,
+        subprocess.SubprocessError,
+    ):
+        return {"status": "unknown", "tokens": limit}
+    if tokens > limit:
+        return {"status": "unknown", "tokens": tokens}
+    blocked = {"status": "blocked", "tokens": tokens}
+    try:
+        result = json.loads(message)
+    except (ValueError, TypeError):
+        return blocked
+    if (
+        not isinstance(result, dict)
+        or set(result) != {"files", "evidence"}
+        or not isinstance(result["files"], dict)
+        or not result["files"]
+        or not isinstance(result["evidence"], list)
+        or not all(isinstance(item, str) for item in result["evidence"])
+    ):
+        return blocked
+    patch = []
+    for path, text in result["files"].items():
+        if path not in files or not isinstance(text, str) or text == files[path]:
+            return blocked
+        for line in difflib.unified_diff(
+            files[path].splitlines(True),
+            text.splitlines(True),
+            "a/" + path,
+            "b/" + path,
+        ):
+            patch.append(
+                line
+                if line.endswith("\n")
+                else line + "\n\\ No newline at end of file\n"
+            )
+    return {
+        "status": "review",
+        "files": sorted(result["files"]),
+        "patch": "".join(patch),
+        "evidence": result["evidence"],
+        "tokens": tokens,
+    }
