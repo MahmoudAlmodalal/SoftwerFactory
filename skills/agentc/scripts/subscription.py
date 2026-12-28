@@ -69,12 +69,28 @@ def _response(host, stream):
     return message, sum(counts)
 
 
-def _scope(task, context, active_skills, project_remaining):
-    if task.get("tool") not in COMMANDS or any(
+def ambiguous_billing():
+    return any(
         key.endswith(("_API_KEY", "_AUTH_TOKEN", "_BASE_URL"))
         or key.startswith("CLAUDE_CODE_USE_")
         for key in os.environ
-    ):
+    )
+
+
+def valid_path(path):
+    if not isinstance(path, str) or not re.fullmatch(r"[\w./-]+", path):
+        return False
+    relative = PurePosixPath(path)
+    return (
+        not relative.is_absolute() and str(relative) == path and path != "."
+        and not {"..", ".git", ".agentc-data"}.intersection(relative.parts)
+        and not any(relative.is_relative_to(alias)
+                    for alias in (".agents/skills/agentc", ".claude/skills/agentc"))
+    )
+
+
+def _scope(task, context, active_skills, project_remaining):
+    if task.get("tool") not in COMMANDS or ambiguous_billing():
         raise PermissionError("Unsupported host or ambiguous billing")
     ceiling, used = task.get("token_ceiling"), task.get("tokens_used")
     if (
@@ -97,13 +113,11 @@ def _scope(task, context, active_skills, project_remaining):
         raise PermissionError("Missing scope")
     for path in paths:
         if (
-            not isinstance(path, str)
-            or not re.fullmatch(r"[\w./-]+", path)
-            or path.startswith("/")
-            or str(PurePosixPath(path)) != path
-            or path == "."
-            or {"..", ".git", ".agentc-data"} & set(PurePosixPath(path).parts)
-            or not isinstance(context.get(path), str)
+            not valid_path(path)
+            or path not in context
+            or (context[path] is not None and (
+                not isinstance(context[path], str) or "\0" in context[path]
+            ))
         ):
             raise PermissionError("Unsafe or missing context")
     if any(
@@ -126,7 +140,10 @@ def execute(task, context, active_skills, *, project_remaining, runner):
             "context": files,
             "tokens": limit,
             "skills": {name: active_skills[name] for name in task["skills"]},
-            "instruction": "Return only JSON with files (changed path to full text) and evidence (list of strings).",
+            "instruction": (
+                "Return only JSON with files (changed path to full text) and evidence "
+                "(list of strings). A null context entry authorizes creation of that exact file."
+            ),
         },
         sort_keys=True,
     )
@@ -143,6 +160,11 @@ def execute(task, context, active_skills, *, project_remaining, runner):
         )
     report = _proposal(runner, host, prompt, limit, files)
     return runner.finish(report) if hasattr(runner, "finish") else report
+
+
+def _lines(text):
+    # Only LF delimits Git patch records, unlike str.splitlines().
+    return re.findall(r"[^\n]*\n|[^\n]+$", text)
 
 
 def _proposal(runner, host, prompt, limit, files):
@@ -176,12 +198,17 @@ def _proposal(runner, host, prompt, limit, files):
         return blocked
     patch = []
     for path, text in result["files"].items():
-        if path not in files or not isinstance(text, str) or text == files[path]:
+        if (path not in files or not isinstance(text, str) or "\0" in text
+                or text == files[path] or (files[path] is None and not text)):
+            return blocked
+        try:
+            text.encode("utf-8")
+        except UnicodeError:
             return blocked
         for line in difflib.unified_diff(
-            files[path].splitlines(True),
-            text.splitlines(True),
-            "a/" + path,
+            _lines(files[path] or ""),
+            _lines(text),
+            "/dev/null" if files[path] is None else "a/" + path,
             "b/" + path,
         ):
             patch.append(

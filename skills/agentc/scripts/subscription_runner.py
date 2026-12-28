@@ -158,8 +158,12 @@ class SubscriptionRunner:
     def broker(self):
         return self._broker
 
-    def for_attempt(self, number):
+    def for_attempt(self, number, timeout=None):
         worker = copy.copy(self)
+        if timeout is not None:
+            if type(timeout) is not int or not 1 <= timeout <= 300:
+                raise ValueError("Invalid attempt timeout")
+            worker._timeout = min(timeout, self._timeout)
         worker._attempt = number
         worker._local = threading.local()
         return worker
