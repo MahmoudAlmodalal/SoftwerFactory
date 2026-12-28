@@ -180,11 +180,10 @@ def propose(task, attempt, work, runner, active_skills, project):
     instructions = active_skills.read(project, task) if task["skills"] else {}
     context = {}
     for path in task["paths"]:
+        if not subscription.valid_path(path):
+            raise PermissionError("Unsafe subscription path")
         source = work / path
         resolver.check_path(work, source)
-        if any(source.is_relative_to(work / alias)
-               for alias in (".agents/skills/agentc", ".claude/skills/agentc")):
-            raise PermissionError("Host links reserved")
         try:
             context[path] = source.read_bytes().decode("utf-8")
         except FileNotFoundError:

@@ -77,6 +77,18 @@ def ambiguous_billing():
     )
 
 
+def valid_path(path):
+    if not isinstance(path, str) or not re.fullmatch(r"[\w./-]+", path):
+        return False
+    relative = PurePosixPath(path)
+    return (
+        not relative.is_absolute() and str(relative) == path and path != "."
+        and not {"..", ".git", ".agentc-data"}.intersection(relative.parts)
+        and not any(relative.is_relative_to(alias)
+                    for alias in (".agents/skills/agentc", ".claude/skills/agentc"))
+    )
+
+
 def _scope(task, context, active_skills, project_remaining):
     if task.get("tool") not in COMMANDS or ambiguous_billing():
         raise PermissionError("Unsupported host or ambiguous billing")
@@ -101,12 +113,7 @@ def _scope(task, context, active_skills, project_remaining):
         raise PermissionError("Missing scope")
     for path in paths:
         if (
-            not isinstance(path, str)
-            or not re.fullmatch(r"[\w./-]+", path)
-            or path.startswith("/")
-            or str(PurePosixPath(path)) != path
-            or path == "."
-            or {"..", ".git", ".agentc-data"} & set(PurePosixPath(path).parts)
+            not valid_path(path)
             or path not in context
             or (context[path] is not None and (
                 not isinstance(context[path], str) or "\0" in context[path]
