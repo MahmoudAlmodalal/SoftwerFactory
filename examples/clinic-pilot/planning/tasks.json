@@ -1,0 +1,348 @@
+[
+  {
+    "id": "SLOTS-spec",
+    "feature": "SLOTS",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — عرض المواعيد المتاحة",
+    "depends": [],
+    "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "acceptance-reference"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "1f596ff42e56d48d7a2f1a7eac92fb532571334ac4580673ac8f2899929a826a"
+  },
+  {
+    "id": "SLOTS-build",
+    "feature": "SLOTS",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — عرض المواعيد المتاحة",
+    "depends": [
+      "SLOTS-spec"
+    ],
+    "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+    "status": "draft",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "diff",
+      "test-results"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 500,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [
+      "allowed_paths"
+    ],
+    "revision": "596d5147c0e34c2ebf213f309cce8d6f19a9091b8b8484f5fd8cfb54269d52ed"
+  },
+  {
+    "id": "SLOTS-review",
+    "feature": "SLOTS",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — عرض المواعيد المتاحة",
+    "depends": [
+      "SLOTS-build"
+    ],
+    "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "gate-report"
+    ],
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "c246a5a2d6232e67c8a50ae1248e90b09776b35e720ce0ad489c4cf1ff0dd60f"
+  },
+  {
+    "id": "BOOK-spec",
+    "feature": "BOOK",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — حجز موعد",
+    "depends": [
+      "SLOTS-review"
+    ],
+    "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "acceptance-reference"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "724b8138b412f9313484ff4bd68e8998c3b0bad456c01a2dfc66d19c6586944f"
+  },
+  {
+    "id": "BOOK-build",
+    "feature": "BOOK",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — حجز موعد",
+    "depends": [
+      "BOOK-spec"
+    ],
+    "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+    "status": "draft",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "diff",
+      "test-results"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 500,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [
+      "allowed_paths"
+    ],
+    "revision": "63e8f01329f7d478d1918bc8395f97355e289bca8563ef3a22ef3424c1734e49"
+  },
+  {
+    "id": "BOOK-review",
+    "feature": "BOOK",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — حجز موعد",
+    "depends": [
+      "BOOK-build"
+    ],
+    "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "gate-report"
+    ],
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "bdcf4352f00550174038aab0178d6e915c97f767f493d5d6e3b5d49a62ecf025"
+  },
+  {
+    "id": "NOTIFY-spec",
+    "feature": "NOTIFY",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — إعادة محاولة التذكير محلياً بعد انقطاع تجريبي",
+    "depends": [
+      "BOOK-review"
+    ],
+    "acceptance": "عند تكرار المحاولة يظهر تذكير واحد فقط للحجز.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "acceptance-reference"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "1a7547af7f253a32a294ac5d354e0b8e522de03bb144295322691b77b7b43ffd"
+  },
+  {
+    "id": "NOTIFY-build",
+    "feature": "NOTIFY",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — إعادة محاولة التذكير محلياً بعد انقطاع تجريبي",
+    "depends": [
+      "NOTIFY-spec"
+    ],
+    "acceptance": "عند تكرار المحاولة يظهر تذكير واحد فقط للحجز.",
+    "status": "draft",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "diff",
+      "test-results"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 500,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [
+      "allowed_paths"
+    ],
+    "revision": "6ef3b0119f20f3b31669d72376bd86a96e8f26a9e6da1c1651ef7e1fe997736c"
+  },
+  {
+    "id": "NOTIFY-review",
+    "feature": "NOTIFY",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — إعادة محاولة التذكير محلياً بعد انقطاع تجريبي",
+    "depends": [
+      "NOTIFY-build"
+    ],
+    "acceptance": "عند تكرار المحاولة يظهر تذكير واحد فقط للحجز.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "gate-report"
+    ],
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "e3a79794361af284f2f245f6b982e324e222d0be8332458cd9c2351cfbca937b"
+  },
+  {
+    "id": "CANCEL-spec",
+    "feature": "CANCEL",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — إلغاء الحجز",
+    "depends": [
+      "BOOK-review"
+    ],
+    "acceptance": "تستطيع جلسة المتصفح صاحبة الحجز وحدها إلغاءه ويعود الوقت متاحاً.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "acceptance-reference"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "cfc38d61dc068c556709f432bb88a41cee61407abcbd67862cb3912beb578ab4"
+  },
+  {
+    "id": "CANCEL-build",
+    "feature": "CANCEL",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — إلغاء الحجز",
+    "depends": [
+      "CANCEL-spec"
+    ],
+    "acceptance": "تستطيع جلسة المتصفح صاحبة الحجز وحدها إلغاءه ويعود الوقت متاحاً.",
+    "status": "draft",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "diff",
+      "test-results"
+    ],
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500,
+    "repair_reserve": 500,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [
+      "allowed_paths"
+    ],
+    "revision": "d277bc9b83f2b3e59f86c4127b8c809590557cbc31d7d7d7940936b3454e5062"
+  },
+  {
+    "id": "CANCEL-review",
+    "feature": "CANCEL",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — إلغاء الحجز",
+    "depends": [
+      "CANCEL-build"
+    ],
+    "acceptance": "تستطيع جلسة المتصفح صاحبة الحجز وحدها إلغاءه ويعود الوقت متاحاً.",
+    "status": "pending-approval",
+    "allowed_paths": [],
+    "skills": [],
+    "constraints": "محلي ببيانات اصطناعية فقط، من 09:00 إلى 16:30 كل نصف ساعة، دون خدمات خارجية",
+    "artifacts": [
+      "gate-report"
+    ],
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500,
+    "repair_reserve": 0,
+    "views": {
+      "context": "2f3e8d6e0dea33c8ae7990197a6d0853efd9ecc861404814011867148d6002d2",
+      "state": "5a7534e162273f3e175df5963e9322085a0e57965d3a64682665c55b87f7de68"
+    },
+    "skill_pins": {},
+    "blockers": [],
+    "revision": "ee17b65edc5ab817ddb8b80652b2c8415809ebc71f80723851d2bdb79379c54c"
+  }
+]

@@ -1,0 +1,5 @@
+stateDiagram-v2
+  state "متاح" as N0
+  state "محجوز" as N1
+  N0 --> N1: تأكيد الحجز
+  N1 --> N0: إلغاء
