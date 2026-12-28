@@ -183,12 +183,20 @@ def install(package, expected, destination):
         (root / name).write_text(content, encoding="utf-8")
 
 
-def request_release(tracker, task, package, read_version, *, repository=None):
+def request_release(tracker, task, package, read_version, *, repository=None, policy=None):
     """Open the fixture release PR and defer its protected merge until approved."""
     release = digest(package)
     data = _verify(package, release)
     migration = data["migration"]
     verified = data.get("mode") == "verified"
+
+    pins = {}
+    if verified:
+        revision = data["revision"]
+        policy = revision["policy"] if policy is None else policy
+        if policy != revision["policy"] and digest(policy.encode()) != revision["policy"]:
+            raise ValueError("Policy revision changed")
+        pins = dict(policy=policy, acceptance=revision["acceptance"])
 
     def verify_source(commit):
         if verified and (
@@ -225,7 +233,7 @@ def request_release(tracker, task, package, read_version, *, repository=None):
         if approved != revision:
             raise ValueError("Release request mismatch")
         # Tracker verifies the merge commit's parents, tree and trusted checks.
-        merged = tracker.merge(task, candidate)["merged"]
+        merged = tracker.merge(task, candidate, **pins)["merged"]
         return {
             "merged": merged,
             "parents": [candidate["base"], candidate["head"]],

@@ -46,3 +46,10 @@ class Site(unittest.TestCase):
             tracker.merge.return_value = dict(merged=sha)
             merge = delivery.request_release(tracker, "T57", package, lambda _: 2, repository=root)
             self.assertEqual(merge(revision)["merged"], sha)
+            tracker.merge.assert_called_once_with(
+                "T57", tracker.candidate.return_value, policy="b"*64, acceptance="a"*64
+            )
+            with self.assertRaises(ValueError):
+                delivery.request_release(
+                    tracker, "T57", package, lambda _: 2, repository=root, policy="obsolete"
+                )
