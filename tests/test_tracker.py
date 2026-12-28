@@ -149,6 +149,41 @@ class TrackerTest(unittest.TestCase):
         self.open_pr(kind)
         return self.workflow.candidate("F-1")
 
+    def test_import_existing_issue_with_legacy_marker(self):
+        self.remote.request("POST", "issues", {"title": "task", "body": "text\n<!-- AgentC T44 -->"})
+        self.assertEqual(self.workflow.adopt("T44", 7)["item"], "item-1")
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.adopt("T45", 7)
+        self.assertEqual(len(self.remote.issues), 1)
+
+    def test_current_verified_gates_only(self):
+        candidate = self.prepare()
+        self.workflow.checks = dict.fromkeys(tracker.GATES, 17)
+        self.workflow.protect()
+        request = self.remote.request
+        checks = []
+
+        def publisher(method, path, data=None):
+            if path == "check-runs":
+                checks.append(dict(data, app={"id": 17}))
+                return checks[-1]
+            if path.endswith("/check-runs"):
+                return {"check_runs": checks}
+            return request(method, path, data)
+
+        self.remote.request = publisher
+        report = dict(mode="fixture", revision=dict(candidate, policy="p", acceptance="a"),
+                      gates=dict.fromkeys(tracker.GATES, "passed"))
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.publish("F-1", report, "p", "a")
+        report["mode"] = "verified"
+        for _ in range(2):
+            self.workflow.publish("F-1", report, "p", "a")
+        self.assertEqual(len(checks), 5)
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.merge("F-1", candidate, policy="p2", acceptance="a")
+        self.workflow.merge("F-1", candidate, policy="p", acceptance="a")
+
     def test_squash_requires_protection_trusted_current_candidate_and_verification(
         self,
     ):
