@@ -5,13 +5,50 @@ import hashlib
 import io
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from setup_agentc import ROOT, package
+from setup_agentc import ROOT, optional_tools, package
+
+import evidence
+
+VERSION = "v1.0.0-rc.1"
+GIT = ["/usr/bin/git", "--no-replace-objects", "-c", "core.fsmonitor=false",
+       "-c", "core.hooksPath=/dev/null"]
+GIT_ENV = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+
+
+def inventory(files):
+    """Reproducible distribution inventory. External prerequisites are not bundled."""
+    components = [
+        ("AgentC", VERSION, "Apache-2.0", "bundled"),
+        ("Python", ">=3.10", "PSF-2.0", "runtime"),
+        ("PyYAML", "6.x", "MIT", "runtime"),
+        ("cryptography", ">=41", "Apache-2.0 OR BSD-3-Clause", "evidence"),
+        ("Node.js", ">=22.15", "MIT AND third-party notices", "gallery"),
+        ("mermaid", "11.17.2", "MIT", "gallery"),
+        ("playwright-core", "1.61.1", "Apache-2.0", "gallery"),
+        ("Chromium", "system", "BSD-3-Clause AND third-party notices", "gallery"),
+        ("Git", "system", "GPL-2.0-only", "coordinator"),
+        ("libseccomp", "system", "LGPL-2.1-only", "isolation"),
+        ("bubblewrap", "system", "LGPL-2.1-or-later", "optional isolation"),
+    ]
+    import yaml
+    for name, raw in sorted(files.items()):
+        if name.startswith("packs/") and name.endswith("/manifest.yaml"):
+            pack = yaml.safe_load(raw)
+            components.append((pack["id"], pack["version"], pack["license"], "bundled pack"))
+    return {
+        "version": VERSION,
+        "license_review": "pending",
+        "components": [dict(name=n, version=v, license=l, scope=s) for n,v,l,s in components],
+        "files": {n: hashlib.sha256(data).hexdigest() for n,data in sorted(files.items())},
+    }
+
 
 
 def build():
@@ -23,6 +60,9 @@ def build():
         files[name] = path.read_bytes()
 
     include("setup_agentc.py")
+    include("agentc")
+    include("evidence.py")
+    include("docs/qualification.md")
     for name in ("CHANGELOG.md", "CONTRIBUTING.md", "README.md",
                  "examples/clinic.json", "examples/clinic-roadmap.json",
                  "packs/README.md", "catalog.html", "docs/architecture/index.html",
@@ -50,10 +90,14 @@ def build():
             include("docs/" + p.name)
     for number in range(1, 15):
         include(f"docs/specs/AC-{number:02d}.md")
+    files["inventory.json"] = evidence.canonical(inventory(files))
     buf = io.BytesIO()
     with ZipFile(buf, "w") as z:
         for name, raw in sorted(files.items()):
-            z.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
+            info = ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = (0o100755 if name == "agentc" else 0o100644) << 16
+            z.writestr(info, raw, compress_type=ZIP_DEFLATED)
     return buf.getvalue()
 
 
@@ -78,7 +122,7 @@ def self_update(repository, branch, revision, *, author, owner, evaluate, review
 
     def git(*args):
         return subprocess.check_output(
-            ["git", "--no-replace-objects", *args], cwd=repository, timeout=15
+            [*GIT, *args], env=GIT_ENV, cwd=repository, timeout=15
         ).decode()
 
     def current():
@@ -139,17 +183,29 @@ def self_update(repository, branch, revision, *, author, owner, evaluate, review
 
 
 REQUIREMENTS = {
-    "subscription-benchmark": ("measured", "matched", "independent", "advance"),
-    "live-host-validation": ("codex", "claude", "gallery", "resume", "upgrade"),
+    "subscription-benchmark": ("measured", "matched", "independent", "advance", "skill-comparison", "20-runs"),
+    "live-host-validation": ("codex", "claude", "gallery", "resume", "upgrade", "bounded", "isolated", "failover"),
     "disposable-github-and-release": (
         "new", "existing", "scope-change", "github", "test-deploy",
-        "interrupt", "restore", "handover",
+        "interrupt", "restore", "handover", "mobile", "five-gates", "monitoring",
+        "rollback", "owner-approval", "regression-suite",
     ),
     "license-review": ("apache-2.0", "dependencies", "support", "rollback"),
     "protected-self-update": (
-        "branch", "review", "five-gates", "self-approval-denied", "policy-protected",
+        "branch", "review", "five-gates", "self-approval-denied", "policy-protected", "rollback",
     ),
 }
+
+
+# One signed group for each acceptance case, including regression coverage.
+TASKS = {
+    "subscription-benchmark": [22, *range(80, 85)],
+    "live-host-validation": [*range(1, 22), *range(23, 44), *range(85, 89)],
+    "disposable-github-and-release": [*range(44, 80), 89],
+    "license-review": [91],
+    "protected-self-update": [90],
+}
+TASKS = {key: [f"T{i:02d}" for i in ids] for key, ids in TASKS.items()}
 
 
 def pending(archive, lookup):
@@ -212,6 +268,8 @@ def rehearse(lookup=None):
                 )
 
             setup = factory / "setup_agentc.py"
+            settings = project / "user-settings.json"
+            settings.write_text('{"locale":"ar"}')
             invoke(setup, "install", "--apply")
             invoke(setup, "doctor")
             brief = json.loads((ROOT / "examples/clinic.json").read_text())
@@ -237,7 +295,11 @@ def rehearse(lookup=None):
                 raise ValueError("Missing scope change or work items")
             if mode == "existing" and not plan["observed"]["evidence"]:
                 raise ValueError("Missing adoption evidence")
+            invoke(setup, "upgrade", "--apply")
+            invoke(setup, "doctor")
             invoke(setup, "uninstall", "--apply")
+            if settings.read_text() != '{"locale":"ar"}':
+                raise ValueError("Lost user settings")
             if manifest.exists() != (mode == "existing") or (
                 manifest.exists() and manifest.read_text() != original
             ):
@@ -253,6 +315,122 @@ def rehearse(lookup=None):
         "decision": "hold" if remaining else "ready-for-review",
         "pending": remaining,
     }
+
+
+
+def revision():
+    """An extracted distribution can rehearse but cannot attest a source commit."""
+    if not (ROOT / ".git").exists():
+        return None
+    try:
+        def git(*args):
+            return subprocess.check_output(
+                [*GIT, *args], env=GIT_ENV, cwd=ROOT, timeout=15,
+                stderr=subprocess.DEVNULL, text=True,
+            ).strip()
+        head = git("rev-parse", "--verify", "HEAD")
+        if git("status", "--porcelain", "--untracked-files=all"):
+            return None
+        return head
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def report(command, args):
+    commit = revision()
+    if args.output and args.output.resolve().is_relative_to(ROOT):
+        raise ValueError("Keep archives outside the checkout")
+    if command == "qualify":
+        archive, result = rehearse()
+    else:
+        archive = build()
+        result = {"digest": hashlib.sha256(archive).hexdigest()}
+    if revision() != commit:
+        raise ValueError("Checkout changed")
+    digest = result["digest"]
+    receipts = {}
+    registry = "unbound"
+    if args.record and not commit:
+        raise ValueError("Require clean checkout")
+    if commit:
+        try:
+            ledger = evidence.Registry(ROOT, digest, commit, REQUIREMENTS, TASKS)
+            if args.record:
+                result["recorded"] = ledger.record(*(p.read_bytes() for p in args.record))
+            receipts = ledger.read()
+            registry = "verified" if receipts else "empty"
+        except FileNotFoundError:
+            if args.record:
+                raise
+            registry = "missing"
+        except (OSError, ValueError, TypeError, KeyError, ImportError, sqlite3.Error):
+            if args.record:
+                raise
+            registry = "invalid"
+    remaining = pending(archive, lambda _, group: receipts.get(group))
+    if not commit:
+        remaining.append("clean-source-revision")
+    if not remaining and command != "qualify":
+        checked, _ = rehearse()
+        if checked != archive or revision() != commit:
+            raise ValueError("Source changed during qualification")
+    result.update(version=VERSION, commit=commit, registry=registry, pending=remaining,
+                  decision="HOLD" if remaining else "READY-FOR-REVIEW",
+                  verified_tasks=sorted(t for row in receipts.values() for t in row["tasks"]),
+                  evidence={k: {name: row[name] for name in
+                                ("author", "reviewer", "tested_at", "report_sha256")}
+                            for k, row in receipts.items()})
+    if command == "doctor":
+        import host_cli
+        import yaml
+        import shutil
+        result["hosts"] = host_cli.status()
+        result["runtime"] = {"python": sys.version.split()[0], "platform": sys.platform,
+                             "pyyaml": yaml.__version__, "git": bool(shutil.which("git")),
+                             "gh": bool(shutil.which("gh")), "gallery": optional_tools()}
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
+        name = args.output / f"AgentC-{VERSION}.zip"
+        with name.open("xb") as stream:
+            stream.write(archive)
+        if hashlib.sha256(name.read_bytes()).hexdigest() != digest:
+            raise ValueError("Archive write failed")
+        result["archive"] = str(name)
+    return result
+
+
+def cli(argv):
+    command = argv[0]
+    parser = argparse.ArgumentParser(prog="agentc " + ("release status" if command == "release" else command))
+    parser.add_argument("--json", action="store_true")
+    parser.set_defaults(output=None, record=None)
+    if command == "qualify":
+        parser.add_argument("--output", type=Path)
+        parser.add_argument("--record", nargs=2, type=Path, metavar=("ENVELOPE", "REPORT"))
+    args = parser.parse_args(argv[2:] if command == "release" else argv[1:])
+    try:
+        result = report(command, args)
+    except (OSError, ValueError, TypeError, KeyError, ImportError, sqlite3.Error, subprocess.SubprocessError):
+        message = "تعذّر التحقق من الحزمة أو تسجيل الدليل. راجع النسخة والصلاحيات والتوقيع والتكرار ومسار الإخراج."
+        print(json.dumps(dict(decision="HOLD", error=message), ensure_ascii=False) if args.json else message)
+        return 2
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"تأهيل {VERSION} • {result['decision']}")
+        print("بصمة الحزمة", result["digest"])
+        print("نسخة المصدر", result["commit"] or "غير مثبّتة")
+        print("سجل الأدلة", result["registry"])
+        print("المهام المشمولة بأدلة الإصدار", len(result["verified_tasks"]), "/ 91")
+        for group in result["pending"]:
+            print("بانتظار", group)
+        if command == "doctor":
+            print("بيئة التشغيل", json.dumps(result["runtime"], ensure_ascii=False))
+            print("المضيفان", json.dumps(result["hosts"], ensure_ascii=False))
+        if args.output:
+            print("الأرشيف المحلي", result["archive"])
+    # Diagnostic queries succeed on HOLD. Qualification is a blocking gate.
+    return int(command == "qualify" and bool(result["pending"]))
 
 
 if __name__ == "__main__":
