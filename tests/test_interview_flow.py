@@ -148,3 +148,28 @@ class InterviewFlow(unittest.TestCase):
         self.assertIn("budget", plan["questions"])
         self.assertIsNone(plan["technology"]["recommendation"])
         self.assertNotIn("stack", plan["questions"])
+
+    def test_questions_follow_experience_even_with_known_stack(self):
+        common = dict(conversation_language="en", goal="payment API", stack="Python")
+        plain = self.preview(experience="nontechnical", **common)["questions"]
+        technical = self.preview(experience="technical", **common)["questions"]
+        self.assertIn("confirmation", plain["failure"])
+        self.assertIn("idempotency", technical["failure"])
+        self.assertNotIn("stack", plain)
+
+    def test_deferred_unknown_pack_rule_and_shared_shop_prompt(self):
+        first = self.preview("--save", domain="commerce", goal="shop",
+                             conversation_language="en", commerce_stock="unknown",
+                             deferred=["commerce_stock"])
+        self.assertIsNone(first["domain_pack"]["decisions"]["commerce_stock"])
+        self.assertFalse({"stock", "commerce_stock"} & first["questions"].keys())
+        resumed = self.preview(deferred=[])
+        self.assertIn("commerce_stock", resumed["questions"])
+        self.assertNotIn("stock", resumed["questions"])
+        revision = self.preview("--plan", diagrams="none", name="Store",
+                                commerce_stock="Reserve on payment")
+        brief = (Path(revision["revision"]) / "brief.md").read_text()
+        self.assertIn("Reserve on payment", brief)
+        self.assertIn("concurrent orders", brief)
+        changed = self.preview("--preview-plan", commerce_stock="Reserve at checkout")
+        self.assertTrue(changed["impact"]["affected"])

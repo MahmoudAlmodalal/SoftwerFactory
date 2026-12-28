@@ -17,7 +17,7 @@ import resolver
 import yaml
 from adopt import inspect_project, reconcile
 from diagrams import compare, design_contracts, draw, metadata, select
-from interview import BASE, FOLLOW, analyze
+from interview import BASE, FOLLOW, analyze, unresolved
 
 ROOT = Path(__file__).resolve().parents[3]
 CACHE = Path.home() / ".cache"
@@ -83,13 +83,20 @@ def preview(a):
     plan = analyze(a, entries)
     if a.get("domain"):
         plan["domain_pack"] = plugins.domain_pack(a)
-        plan["questions"].update(
-            {
-                k: q
-                for k, q in plugins.domain_questions(a).items()
-                if not a.get(k) and k not in a.get("deferred", [])
-            }
-        )
+        pack = plan["domain_pack"]
+        pack["decisions"] = {}
+        for key, question in pack["questions"].items():
+            # The commerce pack and the generic shop prompt ask the same question.
+            alias = "stock" if key == "commerce_stock" else key
+            if alias != key:
+                plan["questions"].pop(alias, None)
+            answer = a.get(key, a.get(alias))
+            if unresolved(answer):
+                pack["decisions"][key] = None
+                if {key, alias}.isdisjoint(plan["deferred"]):
+                    plan["questions"][key] = question
+            else:
+                pack["decisions"][key] = answer
     plan["diagrams"] = select(a, plan["signals"])
     plan["answers"] = a
     plan["stack"] = a.get("stack", {})
@@ -176,6 +183,14 @@ def generate(folder, plan, previous=None):
                 " → ".join(map(str, x)) if isinstance(x, list) else str(x) for x in v
             )
         lines.append(f"- **{labels.get(k, k)}** — {value}")
+    if plan.get("domain_pack"):
+        pack = plan["domain_pack"]
+        lines.extend(["", "## اختبارات المجال المقترحة", ""])
+        lines.extend(f"- {item}" for item in pack["acceptance"])
+        if pack["expert_review"]:
+            lines.append("- تتطلب مراجعة مختص")
+        for key, decision in pack["decisions"].items():
+            lines.append(f"- {pack['questions'][key]} · {decision or 'غير محسوم'}")
     if plan.get("observed"):
         observed = plan["observed"]
         lines.extend(["", "## الواقع المرصود ومصادره", ""])
@@ -383,7 +398,7 @@ def main():
         answers.pop(field, None)
     if "deferred" in answers:
         answers["deferred"] = [
-            k for k in answers["deferred"] if k not in inactive and not answers.get(k)
+            k for k in answers["deferred"] if k not in inactive and unresolved(answers.get(k))
         ]
     if args.diagrams:
         answers["diagrams"] = args.diagrams

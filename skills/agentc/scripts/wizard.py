@@ -100,6 +100,12 @@ def run(a, preview, save):
                     "·",
                     item["maintenance"],
                 )
+    if result.get("domain_pack"):
+        pack = result["domain_pack"]
+        for scenario in pack["acceptance"]:
+            print("Proposed test" if english else "اختبار مقترح", scenario)
+        if pack["expert_review"]:
+            print("Expert review required" if english else "تتطلب مراجعة مختص")
     for key, check in result["failure_checks"].items():
         print(key, "·", check["decision"] or ("Open" if english else "غير محسوم"))
         print("Proposed test" if english else "اختبار مقترح", check["proposed_test"])

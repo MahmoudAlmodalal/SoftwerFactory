@@ -26,3 +26,8 @@ A difference may be intentional. Save the owner's choice as
 `{"decisions":{"conflict-…":"preserve"}}` or `migrate` using the reported ID.
 Merge prior choices when sending a patch. The requested stack stays visible even
 when preserving the existing implementation. Revisit new IDs after changing inputs.
+
+The optional `domain` selects a pack. Its `decisions` map shows unresolved
+answers as null, including deferred ones. The wizard and brief surface the
+proposed domain tests and any expert review requirement. The commerce pack
+accepts the existing generic `stock` answer unless `commerce_stock` is supplied.

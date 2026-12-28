@@ -98,6 +98,21 @@ FOLLOW = {
 }
 
 
+PLAIN_LANGUAGE = {
+    "platforms": ("وين بدك الناس تستخدم المنتج؟", "Where will people use the product?"),
+    "privacy": ("مين يشوف كل معلومة ومين يقدر يغيّرها؟", "Who can see each detail and who can change it?"),
+    "failure": ("إذا ما وصل تأكيد الطلب، شو لازم يظهر للمستخدم؟",
+                "If someone gets no confirmation, what should they see?"),
+}
+TECHNICAL = {
+    "platforms": ("ما أنظمة التشغيل وإصداراتها والمتصفحات المطلوبة؟",
+                  "Which operating systems, versions and browsers must be supported?"),
+    "privacy": ("ما قواعد الوصول والاحتفاظ بالبيانات حسب الدور؟",
+                "Which access controls and retention rules apply per role?"),
+    "failure": ("ما سياسة المهلة وإعادة المحاولة ومنع تكرار الأثر؟",
+                "Which timeouts, retries and idempotency rules apply?"),
+}
+
 FAILURE_TESTS = {
     "conflict": (
         "أرسل طلبين متزامنين لنفس الموعد وتحقق من تأكيد حجز واحد فقط وفق الأولوية المتفق عليها.",
@@ -270,6 +285,9 @@ def analyze(a, entries):
         questions["preserve"] = "شو السلوك اللي لازم يظل شغال بدون تغيير؟"
     if a.get("conversation_language") == "en":
         questions = {key: ENGLISH[key] for key in questions}
+    prompts = {"technical": TECHNICAL, "nontechnical": PLAIN_LANGUAGE}.get(a.get("experience"), {})
+    for key in prompts.keys() & questions.keys():
+        questions[key] = prompts[key][1 if a.get("conversation_language") == "en" else 0]
     categories = {"discovery", "product", "architecture", "testing", "documentation"}
     categories.update(words(a.get("categories")))
     categories.update(
