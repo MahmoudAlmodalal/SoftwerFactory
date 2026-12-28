@@ -114,13 +114,14 @@ def assign(work):
     budget = team_plan["token_limit"]
     if budget and budget < len(tasks):
         raise ValueError("Token budget cannot cover all tasks")
-    for i, t in enumerate(tasks):
+    for i, t in enumerate(sorted(tasks, key=lambda item: item["id"])):
         role = roles[t["role"]]
         t["tool"] = role["tool"]
         t["session"] = role["session"]
         t["token_ceiling"] = (
             budget // len(tasks) + int(i < budget % len(tasks)) if budget else None
         )
+        t["repair_reserve"] = (t["token_ceiling"] or 0) // 5 if t["role"] == "Developer" else 0
 
 
 def fallback(task, team_plan, accounts):

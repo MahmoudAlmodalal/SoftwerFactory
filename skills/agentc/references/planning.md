@@ -19,3 +19,11 @@ evidence, improvement, verification, disposition, cost, performance, security
 and maintenance as text. Use `decide(owner, view, contract["revision"], action)`
 for approve, revise or defer and `history(view, revision)` to audit these decisions.
 Never derive an identity or an approval from a gallery export.
+
+Use `--preview-plan --input -` before saving edits. Review `impact` for the
+affected dependency closure, tests, budget, design changes and waves. Preserve
+explicit feature IDs on title edits. A feature may specify `views` as a list
+of relevant diagram IDs, defaulting to all selected views. The backlog shows
+per-role token totals and a repair reserve of 20% of each build ceiling rounded
+down. This reserve is already inside each ceiling. A pending approval is never
+an execution grant. Resolve task blockers before requesting authorization.
