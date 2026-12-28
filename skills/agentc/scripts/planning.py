@@ -427,6 +427,7 @@ def bind(plan, previous):
         t["status"] = "draft" if blockers else "pending-approval"
         t["revision"] = versions[t["id"]] = fingerprint({
             "task": t, "dependencies": [versions[k] for k in t["depends"]],
+            "domain_decisions": plan.get("domain_pack", {}).get("decisions", {}),
             "stack": plan["stack"], "platforms": plan["answers"].get("platforms"),
             "constraints": {k: plan["answers"].get(k) for k in
                             ("privacy", "decisions", "languages", "domain", "preserve")},

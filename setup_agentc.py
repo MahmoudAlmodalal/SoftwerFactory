@@ -75,7 +75,12 @@ def inspect_snapshot(current):
             and sha256(path.read_bytes()).hexdigest() == digest
         ):
             unchanged.append(path)
-    return root, manifest["hosts"], unchanged, len(unchanged) == len(manifest["files"])
+    expected = {root / name for name in manifest["files"]} | {receipt}
+    clean = len(unchanged) == len(manifest["files"]) and all(
+        not path.is_symlink() and (path.is_dir() or path in expected)
+        for path in root.rglob("*")
+    )
+    return root, manifest["hosts"], unchanged, clean
 
 
 def remove_snapshot(root, unchanged):
@@ -137,6 +142,7 @@ def manage(args):
         checks["safe upgrade"] = clean and intact and not os.path.lexists(dest)
     if removing:
         checks["receipt"] = bool(old)
+    optional = optional_tools()
     print(
         json.dumps(
             {
@@ -145,7 +151,10 @@ def manage(args):
                 "links": links,
                 "required": checks,
                 "hosts": {h: bool(shutil.which(h)) for h in hosts},
-                "optional": optional_tools(),
+                "optional": optional,
+                "rendering": "unverified" if all(optional.values()) else "source-only",
+                "python": list(sys.version_info[:3]),
+                "host_sessions": "unverified",
                 "installed": installed,
                 "matches_source": up_to_date if not removing else None,
                 "active": old.name if old else None,

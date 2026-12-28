@@ -28,6 +28,9 @@ class DispatchTest(unittest.TestCase):
             backlog, plan_id="demo", budget=40, parallel=1, views={"overview": "v1"},
             attempts={"F-build": [{"worker": "codex", "cost": 16, "review_cost": 4},
                                   {"worker": "claude", "cost": 16, "review_cost": 4, "alternative": "retry"}]})
+        with self.assertRaisesRegex(ValueError, "combine"):
+            manifest = fixture.plan
+            runtime.validate(dict(manifest, tasks=[*manifest["tasks"], test_runtime.task("Y", "y")]))
         fixture.approve()
         args = SimpleNamespace(project=fixture.repo, manifest=fixture.file,
                                store=fixture.file.parent / "store", actor="owner", action="run")
