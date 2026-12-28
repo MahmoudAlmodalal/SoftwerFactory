@@ -133,11 +133,11 @@
 
 | القضية | نطاق الاختبار | الدليل المحلي | الحالة | الدليل المتبقي |
 |---|---|---|---|---|
-| [#71](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/71) | T57 · تحضير إصدار من staging | [delivery_site](../tests/test_delivery_site.py) | `LIVE_PENDING` | طلب إصدار فعلي في مستودع مؤقت |
-| [#72](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/72) | T58 · اختبار الاستعادة وترحيل البيانات | [policy_recovery](../tests/test_policy_recovery.py) | `VERIFIED` | — |
-| [#73](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/73) | T59 · ترقية الحزمة المعتمدة ومراقبة صحتها | [delivery_site](../tests/test_delivery_site.py) | `LIVE_PENDING` | دمج الإصدار إلى الهدف التجريبي |
-| [#74](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/74) | T60 · التعافي من انقطاع النشر | [delivery](../tests/test_delivery.py) | `VERIFIED` | — |
-| [#75](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/75) | T61 · تسليم منتج قابل لإعادة التشغيل | [lifecycle](../tests/test_lifecycle.py) | `VERIFIED` | — |
+| [#71](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/71) | T57 · تحضير إصدار من staging | [delivery_site](../tests/test_delivery_site.py) · [operations](../tests/test_operations.py) | `LIVE_PENDING` | طلب إصدار فعلي في مستودع مؤقت |
+| [#72](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/72) | T58 · اختبار الاستعادة وترحيل البيانات | [policy_recovery](../tests/test_policy_recovery.py) · [recovery_integration](../tests/test_recovery_integration.py) | `VERIFIED` | — |
+| [#73](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/73) | T59 · ترقية الحزمة المعتمدة ومراقبة صحتها | [delivery_site](../tests/test_delivery_site.py) · [delivery_integration](../tests/test_delivery_integration.py) | `LIVE_PENDING` | دمج الإصدار إلى الهدف التجريبي |
+| [#74](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/74) | T60 · التعافي من انقطاع النشر | [delivery](../tests/test_delivery.py) · [delivery_integration](../tests/test_delivery_integration.py) | `VERIFIED` | — |
+| [#75](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/75) | T61 · تسليم منتج قابل لإعادة التشغيل | [lifecycle](../tests/test_lifecycle.py) · [operations](../tests/test_operations.py) | `VERIFIED` | — |
 
 ## [#11](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/11) AC-11 · Maintain deployed products and evaluate factory improvements privately
 
@@ -145,9 +145,9 @@
 
 | القضية | نطاق الاختبار | الدليل المحلي | الحالة | الدليل المتبقي |
 |---|---|---|---|---|
-| [#76](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/76) | T62 · مراقبة محدودة بموافقة العميل | [delivery_monitoring](../tests/test_delivery_monitoring.py) | `VERIFIED` | — |
-| [#77](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/77) | T63 · تحويل الأعطال المتكررة إلى تذكرة واحدة | [delivery_monitoring](../tests/test_delivery_monitoring.py) | `LIVE_PENDING` | ربط الحوادث بـ GitHub |
-| [#78](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/78) | T64 · إصلاح حادثة والتحقق من زوالها | [delivery_monitoring](../tests/test_delivery_monitoring.py) | `LIVE_PENDING` | إصلاح موثّق في بيئة الاختبار |
+| [#76](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/76) | T62 · مراقبة محدودة بموافقة العميل | [delivery_monitoring](../tests/test_delivery_monitoring.py) · [monitoring_integration](../tests/test_monitoring_integration.py) | `VERIFIED` | — |
+| [#77](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/77) | T63 · تحويل الأعطال المتكررة إلى تذكرة واحدة | [delivery_monitoring](../tests/test_delivery_monitoring.py) · [monitoring_integration](../tests/test_monitoring_integration.py) | `LIVE_PENDING` | ربط الحوادث بـ GitHub |
+| [#78](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/78) | T64 · إصلاح حادثة والتحقق من زوالها | [delivery_monitoring](../tests/test_delivery_monitoring.py) · [monitoring_integration](../tests/test_monitoring_integration.py) | `LIVE_PENDING` | إصلاح موثّق في بيئة الاختبار |
 | [#79](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/79) | T65 · تقرير تكلفة وجودة لكل مشروع | [delivery_monitoring](../tests/test_delivery_monitoring.py) | `VERIFIED` | — |
 | [#80](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/80) | T66 · تجربة تحسين مشترك والتراجع عنه | [delivery_monitoring](../tests/test_delivery_monitoring.py) | `VERIFIED` | — |
 

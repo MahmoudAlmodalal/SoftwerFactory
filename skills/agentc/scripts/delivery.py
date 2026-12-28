@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 import subprocess
+import tempfile
 from contextlib import closing
 from pathlib import Path
 
@@ -35,6 +36,10 @@ def _bundle(version, revision, migration):
         _hex(revision[name], (64,))
     _hex(migration["reference"], (32,))
     _hex(migration["revision"], (64,))
+    migration_keys = ["reference", "revision", "rows_before", "rows_after"]
+    if "snapshot_sha256" in migration:
+        _hex(migration["snapshot_sha256"], (64,))
+        migration_keys.append("snapshot_sha256")
     for key in ("rows_before", "rows_after"):
         if type(migration[key]) is not int or migration[key] < 0:
             raise ValueError("Expected preserved items schema")
@@ -46,7 +51,7 @@ def _bundle(version, revision, migration):
         },
         "migration": {
             name: migration[name]
-            for name in ("reference", "revision", "rows_before", "rows_after")
+            for name in migration_keys
         },
         "gates": dict.fromkeys(GATES, "passed"),
         "checks": dict.fromkeys(CHECKS, "passed"),
@@ -100,7 +105,9 @@ def site(repository, commit):
     """Read only regular UTF-8 release files from a pinned Git commit."""
     def git(*args):
         return subprocess.check_output(
-            ["git", "--no-replace-objects", *args], cwd=repository, timeout=15
+            ["git", "--no-replace-objects", *args], cwd=repository, timeout=15,
+            env={"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
+                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "file"},
         )
 
     _hex(commit)
@@ -183,6 +190,20 @@ def install(package, expected, destination):
         (root / name).write_text(content, encoding="utf-8")
 
 
+def verify_install(path, files):
+    """Read back an entire installation against a verified package manifest."""
+    path = Path(path).absolute()
+    if (path.resolve() != path or not path.is_dir()
+            or {p.name for p in path.iterdir()} != set(files)):
+        raise ValueError("Unexpected release contents")
+    for name, content in files.items():
+        item = path / name
+        expected = content.encode("utf-8")
+        if (item.is_symlink() or not item.is_file() or item.stat().st_nlink != 1
+                or item.stat().st_size != len(expected) or item.read_bytes() != expected):
+            raise ValueError("Installed release differs from approved bytes")
+
+
 def request_release(tracker, task, package, read_version, *, repository=None, policy=None):
     """Open the fixture release PR and defer its protected merge until approved."""
     release = digest(package)
@@ -204,7 +225,10 @@ def request_release(tracker, task, package, read_version, *, repository=None, po
             != {name: data["files"][name] for name in SITE_FILES}
         ):
             raise ValueError("Handover does not match reviewed source")
-        return read_version(commit)
+        version = read_version(commit)
+        if type(version) is not int:
+            raise ValueError("Invalid source version")
+        return version
 
     if verify_source(data["revision"]["candidate"]) != data["version"]:
         raise ValueError("Version changed")
@@ -246,13 +270,21 @@ def request_release(tracker, task, package, read_version, *, repository=None, po
 class Target:
     """SQLite test target and separate coordinator intent, scoped by Policy."""
 
-    def __init__(self, policy):
+    def __init__(self, policy, *, health=None):
         self.policy = policy
+        self.health = health
+        self.root = policy.vault / "releases"
+        self.root.mkdir(mode=0o700, exist_ok=True)
+        if self.root.resolve() != self.root:
+            raise ValueError("Expected a private release directory")
         self.path = policy.vault / "delivery.db"
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS pending(release TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS health_required(release TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS merge_receipts(
+                    release TEXT PRIMARY KEY, merged TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS deployments(
                     release TEXT, package BLOB, merged TEXT, operation TEXT, health TEXT);
             """
@@ -276,11 +308,62 @@ class Target:
             "health": health,
         }
 
-    def live(self):
+    def _readback(self, release, data):
+        path = self.root / release
+        verify_install(path, data["files"])
+        return path
+
+    def _require_probe(self, db, release):
+        if self.health is None and db.execute(
+            "SELECT 1 FROM health_required WHERE release=?", (release,)
+        ).fetchone():
+            raise PermissionError("Restore the required health probe before activation")
+
+    def restore_installation(self, actor, release):
+        """Rebuild an absent active directory from the ledger after a v1 upgrade."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._authorize(actor, "restore", release)
+            if db.execute("SELECT 1 FROM pending").fetchone():
+                raise RuntimeError("Reconcile pending operations first")
+            row = db.execute(
+                "SELECT release,package,health FROM deployments ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            if not row or row[0] != release or row[2] != "passed":
+                raise ValueError("Expected the active healthy release")
+            self._require_probe(db, release)
+            self._materialize(release, row[1])
+            self._authorize(actor, "restore", release)
+            return self.root / release
+
+    def _materialize(self, release, package):
+        data = _verify(package, release)
+        path = self.root / release
+        if self.root.resolve() != self.root or path.is_symlink():
+            raise ValueError("Unexpected release link")
+        if not path.exists():
+            with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+                work = Path(tmp) / "site"
+                install(package, release, work)
+                work.rename(path)
+        self._readback(release, data)
+        if self.health is not None:
+            if self.health(path, release) is not True:
+                raise RuntimeError("Local release health check failed")
+            self._readback(release, data)
+
+    def active_path(self):
+        """Return only the exact verified directory for the active receipt."""
         with closing(sqlite3.connect(self.path)) as db:
-            receipt = self._current(db)
-            if receipt and receipt["health"] == "passed":
-                return receipt["release"]
+            row = db.execute(
+                "SELECT release, package, health FROM deployments ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            if row and row[2] == "passed":
+                return self._readback(row[0], _verify(row[1], row[0]))
+
+    def live(self):
+        path = self.active_path()
+        return path.name if path is not None else None
 
     def _authorize(self, actor, operation, revision):
         decision = self.policy.request(actor, operation, "test", revision)
@@ -288,9 +371,21 @@ class Target:
             raise PermissionError(decision["reason"])
 
     def deploy(self, actor, package, merge, interrupt=False):
+        return self._promote(actor, package, merge, interrupt, reconcile=False)
+
+    def reconcile(self, actor, package, lookup):
+        """Resume pending work using a trusted read-only merge lookup."""
+        return self._promote(actor, package, lookup, False, reconcile=True)
+
+    def _promote(self, actor, package, resolve, interrupt, *, reconcile):
         release = digest(package)
         data = _verify(package, release)
         self._authorize(actor, "deploy", release)
+        proof = self.policy.vault / (data["migration"]["reference"] + ".recovery")
+        if "snapshot_sha256" in data["migration"] or proof.exists() or proof.is_symlink():
+            from recovery import verify_receipt
+            if not verify_receipt(self.policy, data["migration"]):
+                raise ValueError("Snapshot evidence does not match release")
         if not any(
             row["event"] == "migration"
             and row["reason"] == "passed"
@@ -303,31 +398,56 @@ class Target:
                 db.execute("BEGIN IMMEDIATE")
                 current = self._current(db)
                 pending = db.execute("SELECT release FROM pending").fetchone()
-                if pending and (
-                    pending != (release,)
-                    or not current
-                    or current["release"] != release
-                ):
-                    raise RuntimeError("Unknown outcome, reconcile manually")
+                if pending and pending != (release,):
+                    raise RuntimeError("Unresolved deployment")
                 if current and current["release"] == release:
+                    self._readback(release, data)
                     db.execute("DELETE FROM pending")
                     return current
                 if db.execute(
                     "SELECT 1 FROM deployments WHERE release=?", (release,)
                 ).fetchone():
                     raise RuntimeError("Use scoped rollback")
-                db.execute("INSERT INTO pending VALUES(?)", (release,))
-            # Persist intent before the external boundary. Never repeat an uncertain merge.
-            revision = data["revision"]
-            result = merge(revision.copy())
-            if (
-                result["parents"] != [revision["base"], revision["head"]]
-                or result["version"] != data["version"]
-            ):
-                raise ValueError("Merged source mismatch")
-            merged = _hex(result["merged"])
-            self._authorize(actor, "deploy", release)
+                self._require_probe(db, release)
+                if self.health is not None:
+                    db.execute("INSERT OR IGNORE INTO health_required VALUES(?)", (release,))
+                prior = db.execute(
+                    "SELECT merged FROM merge_receipts WHERE release=?", (release,)
+                ).fetchone()
+                if pending:
+                    if not prior and not reconcile:
+                        raise RuntimeError("Unknown outcome, reconcile manually")
+                elif reconcile:
+                    raise RuntimeError("No pending deployment")
+                else:
+                    db.execute("INSERT INTO pending VALUES(?)", (release,))
+            # A retry must never issue a second merge after losing the response.
+            if prior:
+                merged = prior[0]
+            else:
+                revision = data["revision"]
+                result = resolve(revision.copy())
+                if (
+                    not isinstance(result, dict)
+                    or result.get("parents") != [revision["base"], revision["head"]]
+                    or type(result.get("version")) is not int
+                    or result["version"] != data["version"]
+                ):
+                    raise ValueError("Merged source mismatch")
+                merged = _hex(result.get("merged"))
+                with db:
+                    db.execute("INSERT INTO merge_receipts VALUES(?,?)", (release, merged))
             with db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT release FROM pending").fetchone() != (release,):
+                    raise RuntimeError("Deployment intent changed")
+                current = self._current(db)
+                if current and current["release"] == release:
+                    self._readback(release, data)
+                    return current
+                self._authorize(actor, "deploy", release)
+                self._materialize(release, package)
+                self._authorize(actor, "deploy", release)
                 db.execute(
                     "INSERT INTO deployments VALUES(?,?,?,'deploy','passed')",
                     (release, package, merged),
@@ -351,7 +471,11 @@ class Target:
             ).fetchone()
             if not current or not row or current["release"] == release:
                 raise ValueError("Expected prior healthy release")
-            self._authorize(actor, "rollback", current["release"] + "->" + release)
+            scope = current["release"] + "->" + release
+            self._authorize(actor, "rollback", scope)
+            self._require_probe(db, release)
+            self._materialize(release, row[0])
+            self._authorize(actor, "rollback", scope)
             db.execute(
                 "INSERT INTO deployments VALUES(?,?,?,'rollback','passed')",
                 (release, *row),

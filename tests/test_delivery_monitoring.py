@@ -110,8 +110,16 @@ class MonitoringTest(unittest.TestCase):
         m = self.monitor
         m.policy.approve("owner", *m.scope)
         number = self.report(m)
-        tracker = Mock()
-        tracker.sync.return_value = {"issue": 24, "state": "open"}
+        from tracker import Tracker
+        unapproved = Mock()
+        with self.assertRaises(PermissionError):
+            m.sync(number, unapproved)
+        unapproved.sync.assert_not_called()
+        tracker = Mock(spec=Tracker)
+        tracker.api = Mock(repo="org/repo", project="P1")
+        m.policy.approve("owner", *m.tracker_scope(tracker))
+        tracker._load.return_value = {"issue": 24}
+        tracker.sync.return_value = {"issue": 24, "state": "open", "merged": True, "pr": 25}
         self.assertEqual(m.sync(number, tracker), 24)
         restarted = monitoring.Monitor(
             m.policy, "owner", m.live, m.signals, m.retention, m.clock
