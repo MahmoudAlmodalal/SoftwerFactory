@@ -1,0 +1,75 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>امتحان العلوم التجريبي</title>
+<style>
+body{font:1.1rem/1.7 system-ui;color:#142f43;background:#f0f6f6;margin:0}
+main{max-width:36rem;margin:6vh auto;padding:clamp(1rem,5vw,3rem);background:white;border-top:5px solid #147366}
+h1{font-size:1.65rem;margin:0}label,textarea{display:block}
+textarea,button{font:inherit;box-sizing:border-box;border-radius:.5rem;padding:.7rem 1rem}
+textarea{width:100%;margin:1rem 0;border:1px solid #537380}
+button{background:#136256;color:white;border:0;cursor:pointer}
+:focus-visible{outline:3px solid #bf6628;outline-offset:3px}
+</style>
+<main>
+<h1>امتحان العلوم</h1><p>المحاولة الأولى · سؤال واحد</p>
+<label for="answer">ما دور الجذور في حياة النبات؟</label>
+<textarea id="answer" rows="5" maxlength="1500"></textarea>
+<button id="send">تسليم الإجابة</button>
+<p role="status" id="message"></p>
+<small>يُحفظ النص على هذا الجهاز. تُحال الإجابات الواصلة بعد الموعد للمراجعة دون احتسابها تلقائياً.</small>
+</main>
+<script>
+const answer = document.querySelector("#answer");
+const send = document.querySelector("#send");
+const message = document.querySelector("#message");
+const key = "exam-1.attempt-1";
+navigator.serviceWorker.register("/sw.js");
+answer.value = localStorage.getItem(key) || "";
+answer.oninput = () => {
+  localStorage.setItem(key, answer.value);
+  message.textContent = "حُفظت الإجابة على الجهاز";
+};
+function display(status) {
+  message.textContent = status === "accepted" ? "تم التسليم" : "وصلت بعد الموعد وأُحيلت للمراجعة";
+  answer.disabled = send.disabled = true;
+}
+async function submit() {
+  const pending = localStorage.getItem(key + ".pending") || answer.value;
+  if (!pending || send.disabled) return;
+  answer.value = pending;
+  answer.disabled = send.disabled = true;
+  localStorage.setItem(key + ".pending", pending);
+  try {
+    const response = await fetch("/submit", {method:"POST", headers:{"Content-Type":"application/json"},
+                                           body: JSON.stringify({answer: pending})});
+    if (response.status >= 500) throw new Error("retry");
+    if (!response.ok) {
+      message.textContent = "تعذّر مطابقة المحاولة. راجع المشرف";
+      localStorage.removeItem(key + ".pending");
+      return;
+    }
+    const result = await response.json();
+    localStorage.setItem(key + ".receipt", JSON.stringify({text:pending, status:result.status}));
+    localStorage.removeItem(key + ".pending");
+    display(result.status);
+  } catch {
+    message.textContent = "بانتظار الاتصال لإعادة التسليم";
+    send.disabled = false;
+  }
+}
+function resume() {
+  const receipt = localStorage.getItem(key + ".receipt");
+  if (receipt) {
+    const submitted = JSON.parse(receipt);
+    answer.value = submitted.text;
+    display(submitted.status);
+  }
+  else if (localStorage.getItem(key + ".pending")) submit();
+}
+send.onclick = submit;
+window.addEventListener("online", resume);
+resume();
+</script>
+</html>
