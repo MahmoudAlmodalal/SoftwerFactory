@@ -1,7 +1,7 @@
 # GitHub task workflow
 
 `skills/agentc/scripts/tracker.py` exposes a Python interface for AC-08. Run
-`python3 -B -m unittest discover -s tests -p test_tracker.py` for offline tests.
+`python3 -B -m unittest discover -s tests -p 'test_tracker*.py'` for offline tests.
 These simulate GitHub responses. They have made no remote changes.
 
 ## Operator setup
@@ -44,10 +44,10 @@ def propose(flow, task_id):
 Replace the example values with the approved repository, GitHub App ID and
 human reviewer logins. Pass one actionable planning task at a time. Skip
 deferred tasks. `start` creates a remote branch from the current staging tip.
-The developer checks it out, commits small changes such as
+For a manual submission the developer checks it out, commits small changes such as
 `feat(csv): export rows #7` using the returned issue number and pushes only
 that task branch. The tracker checks commit messages and ancestry on GitHub
-before opening the PR and before merge. It does not create or push commits.
+before opening the PR and before merge. The manual `pull` path expects an existing commit.
 Reviewers judge whether the changes are small and coherent.
 
 Call `flow.offline(task_id, "closed")` to queue a local state change on a synced
@@ -56,6 +56,42 @@ states. After explicit agreement pass the reviewed `conflict["updated"]`
 as `accept_remote` to `sync`. The discarded local proposal remains in
 `history`. This sync covers issue open/closed state and project membership.
 Custom project fields are outside the interface.
+
+## Submit a reviewed runtime patch
+
+For broker-approved work, use the trusted coordinator's `Handoff.submit` after
+`sync` and `start`. It supplies the runtime status and approved path list to
+the tracker. Never pass a worker-provided receipt or file list as authority.
+The low-level equivalent for an operator with the same verified evidence is
+
+```python
+record = flow.submit(
+    task_id, project=project, state=reviewed_state,
+    allowed_paths=approved_task["allowed_paths"],
+    scope="Export CSV", evidence="Independent patch review passed",
+    risks="Large exports", missing="Candidate CI",
+)
+head = flow.submitted_head(task_id, reviewed_patch_sha256)
+```
+
+This operation can write a commit and open a PR. The authorization callback
+must inspect the GraphQL mutation, repository, branch, expected head and
+proposed file contents. The input contains full base64 file contents and
+must stay out of logs. Use an authorized repository with Contents and Pull
+requests write access. The commit is bound to the staging tip recorded by
+`start`. The runtime base and local HEAD must match that tip. The tracker
+rebuilds the reviewed patch in a temporary bare Git repository, ignoring
+uncommitted edits. Only additions and edits to regular non-executable files
+on ordinary staging-based task branches are supported. Rebase dependent work
+and repeat review before submitting it against a new staging tip.
+
+The coordinator records the submission before calling GitHub's
+`createCommitOnBranch` with `expectedHeadOid`. Retry the same task, revision
+and patch after a lost response. A matching parent, tree and issue-linked
+commit message allow recovery. A changed patch, unexpected head, missing
+issue link or reset branch blocks the handoff. Keep the coordinator record
+outside the checkout. No local branch, worktree or index is modified.
+Submission leaves merge to the separate review and protection workflow.
 
 ## Review and merge
 
