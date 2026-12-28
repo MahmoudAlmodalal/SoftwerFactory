@@ -100,6 +100,16 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.call("resume")["status"],"blocked")
         self.assertEqual(self.call("status")["used"],0)
 
+    def test_denial_does_not_reserve_or_block_another_task(self):
+        self.plan["parallel"] = 1
+        self.plan["tasks"].append(task("Y", "y"))
+        self.approve()
+        self.gate.revoke("owner", "task", "X", fingerprint(self.plan["tasks"][0]))
+        result = self.call("run")
+        self.assertFalse(result["tasks"]["X"]["approval"]["task_approved"])
+        self.assertEqual(result["tasks"]["X"]["used"], 0)
+        self.assertEqual(result["tasks"]["Y"]["used"], 1)
+
     def test_ancestors(self):
         self.plan["tasks"] += [
             dict(task("Y","y","open('y','w').write(open('x').read())"),depends=["X"]),

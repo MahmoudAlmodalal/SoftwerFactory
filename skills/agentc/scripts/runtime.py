@@ -12,6 +12,7 @@ from pathlib import Path
 
 import isolation
 from policy import Policy
+from design_gate import DecisionStore
 
 
 def git(root, *args):
@@ -189,6 +190,8 @@ def schedule(plan, tasks, state, allow_retry):
     for key, t in tasks.items():
         row = state["tasks"][key]
         n = len(row["history"])
+        if "approval" in row:
+            continue
         if row["status"] != "pending" and not (
             allow_retry and row["status"] in ("failed", "timeout", "paused")
         ):
@@ -246,6 +249,7 @@ def runtime(args):
 
     if not approved():
         return {"status": "blocked"}
+    design = DecisionStore(gate)
     directory = gate.vault / ("runtime-" + plan["id"])
     directory.mkdir(mode=0o700, exist_ok=True)
     checkpoint = directory / "state.json"
@@ -307,12 +311,27 @@ def runtime(args):
         reconcile()
         if busy or args.action not in ("run", "resume"):
             return state
+        # Check per-task grants independently even when a plan was approved.
+        # Keep an invalid grant from occupying a parallel slot or reserving cost.
+        state.pop("status", None)
+        for row in rows.values():
+            row.pop("approval", None)
         retry = args.action == "resume"
         if retry:
             for key, row in rows.items():
                 if row["status"] == "paused":
                     (directory / key).unlink(missing_ok=True)
         while not any(row["status"] == "unknown" for row in rows.values()):
+            for key, row in rows.items():
+                if row["status"] not in ("pending", "failed", "timeout", "paused"):
+                    continue
+                try:
+                    decision = design.check(args.actor, key, tasks[key])
+                except (ValueError, AttributeError):
+                    decision = {"allowed": False, "reason": "missing task inputs"}
+                if not decision["allowed"]:
+                    row["approval"] = decision
+                    state["status"] = "blocked"
             ready = schedule(plan, tasks, state, retry)
             if not ready or not approved():
                 break
