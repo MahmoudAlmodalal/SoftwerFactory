@@ -141,6 +141,11 @@ def execute(task, context, active_skills, *, project_remaining, runner):
         raise PermissionError(
             "Verified subscription, consent and hard reservation required"
         )
+    report = _proposal(runner, host, prompt, limit, files)
+    return runner.finish(report) if hasattr(runner, "finish") else report
+
+
+def _proposal(runner, host, prompt, limit, files):
     try:
         message, tokens = _response(host, runner.run(COMMANDS[host], prompt, limit))
     except (

@@ -1,5 +1,6 @@
 """Linux CLI transport for an operator's isolated, quota-enforced subscriptions."""
 
+import copy
 import hashlib
 import json
 import os
@@ -32,6 +33,7 @@ class Request:
     target: Host
     prompt_sha256: str
     tokens: int
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -146,6 +148,30 @@ class SubscriptionRunner:
         self._timeout = timeout
         self._limit = output_limit
         self._local = threading.local()
+        self._attempt = 1
+
+    @property
+    def broker(self):
+        return self._broker
+
+    def for_attempt(self, number):
+        worker = copy.copy(self)
+        worker._attempt = number
+        worker._local = threading.local()
+        return worker
+
+    def finish(self, report):
+        """Settle only after parsing usage, including denied proposals."""
+        key = getattr(self._local, "pending", None)
+        self._local.pending = None
+        if key is not None and hasattr(self._broker, "settle"):
+            if not self._broker.settle(key, report["status"], report["tokens"]):
+                if self._broker.release(key):
+                    report = {"status": "blocked", "tokens": 0}
+                else:
+                    report = {"status": "unknown", "tokens": report["tokens"]}
+            report["reservation"] = key
+        return report
 
     def reserve(self, host, prompt, tokens):
         self._local.lease = None
@@ -160,7 +186,7 @@ class SubscriptionRunner:
                 or type(contract["tokens"]) is not int or contract["tokens"] != tokens):
             raise PermissionError("Inconsistent task or cap")
         request = Request(self.revision, task, host, target,
-                          hashlib.sha256(prompt.encode()).hexdigest(), tokens)
+                          hashlib.sha256(prompt.encode()).hexdigest(), tokens, self._attempt)
         lease = self._broker.reserve(request)
         flags = ("approved", "confirmed", "available", "bounded")
         if (not isinstance(lease, Lease) or lease.request != request
@@ -169,6 +195,7 @@ class SubscriptionRunner:
                 or not all(getattr(lease, flag) is True for flag in flags)):
             raise PermissionError("Isolated subscription reservation denied")
         self._local.lease = lease
+        self._local.pending = lease.identifier
         return dict(auth=lease.auth, **{flag: getattr(lease, flag) for flag in flags})
 
     def run(self, argv, prompt, tokens):
