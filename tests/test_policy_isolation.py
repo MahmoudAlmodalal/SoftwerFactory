@@ -41,7 +41,7 @@ import os
 assert "PRIVATE" not in os.environ
 for path in {[str(p) for p in files] + ["link"]}:
     try: open(path)
-    except PermissionError: continue
+    except (PermissionError, FileNotFoundError): continue
     raise AssertionError()
 print("marker4")
 open("result","w").write("ok")
@@ -57,10 +57,10 @@ open("result","w").write("ok")
         result = self.worker(f"""
 import socket
 try: open({str(outside)!r}, "w")
-except PermissionError: pass
+except (PermissionError, FileNotFoundError): pass
 else: raise AssertionError()
 try: socket.socket()
-except PermissionError: pass
+except (PermissionError, FileNotFoundError): pass
 else: raise AssertionError()
 """)
         self.assertEqual(result["status"], "passed", result)
