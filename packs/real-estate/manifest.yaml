@@ -1,0 +1,18 @@
+api: 1
+id: real-estate
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/real-estate
+expert_review: false
+en:
+  vocabulary: ["viewing","listing","lease"]
+  questions:
+    real_estate_viewing: Who resolves a double booking for a viewing and how is a lease created separately?
+  acceptance:
+    - For an occupied viewing slot offer another time without changing the original booking or creating a lease.
+ar:
+  vocabulary: ["معاينة","عقار","عقد إيجار"]
+  questions:
+    real_estate_viewing: من يسوّي تعارض موعد المعاينة وكيف يُنشأ عقد الإيجار بشكل مستقل؟
+  acceptance:
+    - اقترح وقتاً بديلاً لمعاينة في وقت محجوز دون تغيير الحجز الأصلي أو إنشاء عقد إيجار.

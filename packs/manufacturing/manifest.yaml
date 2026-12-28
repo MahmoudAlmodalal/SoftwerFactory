@@ -1,0 +1,18 @@
+api: 1
+id: manufacturing
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/manufacturing
+expert_review: false
+en:
+  vocabulary: ["batch","inspection","production stage"]
+  questions:
+    manufacturing_inspection: Which inspection permits transition to the next stage and who rechecks rejected batches?
+  acceptance:
+    - Block the next stage until the previous inspection passes. Hold a rejected batch until reinspection succeeds.
+ar:
+  vocabulary: ["دفعة","فحص","مرحلة إنتاج"]
+  questions:
+    manufacturing_inspection: أي فحص يسمح بالانتقال للمرحلة التالية ومن يعيد فحص الدفعة المرفوضة؟
+  acceptance:
+    - امنع بدء المرحلة التالية قبل نجاح فحص السابقة. أوقف الدفعة المرفوضة حتى تجتاز إعادة الفحص.

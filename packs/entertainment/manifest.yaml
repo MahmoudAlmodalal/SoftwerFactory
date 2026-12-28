@@ -1,0 +1,18 @@
+api: 1
+id: entertainment
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/entertainment
+expert_review: false
+en:
+  vocabulary: ["game save","checkpoint","sync"]
+  questions:
+    entertainment_progress: Which saved game wins when offline progress conflicts with the server copy?
+  acceptance:
+    - Save offline and reconnect to a conflicting version. Apply the chosen rule, restart and restore the agreed checkpoint.
+ar:
+  vocabulary: ["حفظ اللعبة","نقطة استعادة","مزامنة"]
+  questions:
+    entertainment_progress: أي نسخة نعتمد إذا تعارض تقدّم اللعبة دون اتصال مع نسخة الخادم؟
+  acceptance:
+    - احفظ دون اتصال ثم زامن مع نسخة متعارضة. طبّق القرار المتفق عليه واستعد نقطة التقدّم المختارة بعد إعادة التشغيل.

@@ -1,0 +1,20 @@
+api: 1
+id: finance
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/finance
+expert_review: true
+en:
+  vocabulary: ["expense","requester","approver"]
+  questions:
+    finance_approval: Who may create an expense and who can approve it?
+    finance_review: Which specialist will review local regulatory requirements?
+  acceptance:
+    - The creator cannot approve their own expense. Record an authorized second person’s decision and request local regulatory review.
+ar:
+  vocabulary: ["مصروف","مقدّم الطلب","معتمد"]
+  questions:
+    finance_approval: من ينشئ المصروف ومن يعتمده؟
+    finance_review: من المختص الذي سيراجع المتطلبات التنظيمية المحلية؟
+  acceptance:
+    - لا يعتمد المنشئ مصروفه بنفسه. سجّل قرار شخص آخر مخوّل واطلب مراجعة المتطلبات التنظيمية المحلية.

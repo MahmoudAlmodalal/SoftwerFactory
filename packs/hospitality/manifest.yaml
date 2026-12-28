@@ -1,0 +1,20 @@
+api: 1
+id: hospitality
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/hospitality
+expert_review: false
+en:
+  vocabulary: ["room","stay","cancellation"]
+  questions:
+    hospitality_overlap: How should overlapping stays in the same room be resolved?
+    hospitality_cancel: When does cancellation release a room?
+  acceptance:
+    - Apply the conflict policy to overlapping stays without confirming both. Release the room under the cancellation policy.
+ar:
+  vocabulary: ["غرفة","إقامة","إلغاء"]
+  questions:
+    hospitality_overlap: كيف نعالج تداخل فترتي إقامة في الغرفة نفسها؟
+    hospitality_cancel: متى تصبح الغرفة متاحة بعد الإلغاء؟
+  acceptance:
+    - طبّق سياسة التعارض على الفترتين المتداخلتين دون تأكيدهما معاً. أتح الغرفة وفق سياسة الإلغاء.

@@ -1,0 +1,18 @@
+api: 1
+id: logistics
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/logistics
+expert_review: false
+en:
+  vocabulary: ["shipment","tracking event","notification"]
+  questions:
+    logistics_event: How do we identify a repeated tracking event for a shipment?
+  acceptance:
+    - Replay one shipment event. Record one status change and send one notification.
+ar:
+  vocabulary: ["شحنة","حدث تتبع","إشعار"]
+  questions:
+    logistics_event: كيف نميّز حدث التتبع المكرر للشحنة؟
+  acceptance:
+    - أعد إرسال حدث الشحنة نفسه. سجّل تغييراً واحداً للحالة وأرسل إشعاراً واحداً.

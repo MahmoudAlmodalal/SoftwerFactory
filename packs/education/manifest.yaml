@@ -1,0 +1,34 @@
+api: 1
+id: education
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/education
+expert_review: false
+en:
+  vocabulary: ["exam","attempt","submission"]
+  questions:
+    education_deadline: When does the exam close and which clock decides?
+    education_offline: How should answers saved offline be submitted after the deadline?
+  acceptance:
+    - Disconnect before closing, then reconnect after closing. Recover the saved attempt and apply the deadline rule once on either platform.
+  platforms:
+    web:
+      skill: react-best-practices
+      check: Reload the offline page and verify that answers survive.
+    mobile:
+      skill: expo-native-ui
+      check: Enable airplane mode, reopen the app and test sync on reconnection.
+ar:
+  vocabulary: ["امتحان","محاولة","تسليم"]
+  questions:
+    education_deadline: متى يغلق الامتحان وبأي توقيت؟
+    education_offline: كيف تُسلّم الإجابات المحفوظة دون اتصال بعد الموعد؟
+  acceptance:
+    - اقطع الاتصال قبل الإغلاق وأعده بعده. استعد المحاولة المحفوظة وطبّق قاعدة الموعد مرة واحدة على أي من المنصتين.
+  platforms:
+    web:
+      skill: react-best-practices
+      check: أعد تحميل الصفحة المفصولة ثم تحقّق من بقاء الإجابات.
+    mobile:
+      skill: expo-native-ui
+      check: فعّل وضع الطيران وأعد فتح التطبيق ثم اختبر المزامنة.

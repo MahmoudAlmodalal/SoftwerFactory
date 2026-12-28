@@ -1,0 +1,18 @@
+api: 1
+id: hr
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/hr
+expert_review: true
+en:
+  vocabulary: ["leave","employee","manager"]
+  questions:
+    hr_leave: Who approves employee leave and who may see supporting details?
+  acceptance:
+    - An employee submits leave and the assigned manager decides. Hide sensitive details from unauthorized viewers.
+ar:
+  vocabulary: ["إجازة","موظف","مدير"]
+  questions:
+    hr_leave: من يعتمد إجازة الموظف ومن يطّلع على التفاصيل الداعمة؟
+  acceptance:
+    - يطلب الموظف إجازة ويبتّ فيها المدير المسؤول. احجب التفاصيل الحساسة عن غير المخوّلين.

@@ -1,0 +1,20 @@
+api: 1
+id: healthcare
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/healthcare
+expert_review: true
+en:
+  vocabulary: ["appointment","patient record","receptionist"]
+  questions:
+    healthcare_privacy: How will patient record privacy be protected during booking?
+    healthcare_access: Which fields may reception staff see? Who will review those limits?
+  acceptance:
+    - Book with synthetic data. Reception sees only approved fields. Refer access and privacy rules to a specialist before use.
+ar:
+  vocabulary: ["موعد","سجل المريض","موظف الاستقبال"]
+  questions:
+    healthcare_privacy: كيف نحمي خصوصية سجل المريض عند الحجز؟
+    healthcare_access: أي حقول تظهر لموظف الاستقبال؟ ومن المختص الذي يراجع هذه الحدود؟
+  acceptance:
+    - احجز ببيانات اصطناعية. يرى موظف الاستقبال الحقول المسموحة فقط. أحِل قواعد الوصول والخصوصية لمختص قبل الاستخدام.

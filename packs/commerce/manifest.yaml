@@ -1,0 +1,18 @@
+api: 1
+id: commerce
+version: 1.0.0
+license: Apache-2.0
+source: agentc/packs/commerce
+expert_review: false
+en:
+  vocabulary: ["stock","reservation","order"]
+  questions:
+    commerce_stock: What inventory policy applies when two people order the last item?
+  acceptance:
+    - Submit two concurrent orders for the last item. Confirm at most one and keep stock nonnegative.
+ar:
+  vocabulary: ["مخزون","حجز","طلب"]
+  questions:
+    commerce_stock: ما سياسة المخزون إذا طلب شخصان آخر قطعة معاً؟
+  acceptance:
+    - أرسل طلبين متزامنين لآخر قطعة. أكّد طلباً واحداً على الأكثر ولا تسمح بمخزون سالب.
