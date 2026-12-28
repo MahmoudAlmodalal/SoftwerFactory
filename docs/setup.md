@@ -1,0 +1,61 @@
+# AgentC · التثبيت المحلي والتشغيل | Local setup and review
+
+## العربية
+
+يعمل المثبّت على Linux مع Python 3.10 أو أحدث وPyYAML ودعم الروابط الرمزية. استخدم نسخة موثوقة من المصنع ومجلداً مستقلاً لكل عميل. أغلق جلسات التحرير أثناء التثبيت. افتح الطرفية في جذر المصنع، واستبدل المسار بمجلد موجود، فارغ للمشروع الجديد أو نسخة عمل للمشروع القائم. تجنّب المجلد المنزلي وجذر المصنع نفسه.
+
+```bash
+P="/path/to/client"
+python3 setup_agentc.py --project "$P"
+python3 setup_agentc.py --project "$P" --apply
+python3 setup_agentc.py doctor --project "$P"
+```
+
+1. توقّف بعد أول أمر معاينة لمراجعة التغييرات. إن غابت PyYAML جهّز بيئة Python معزولة بعد الموافقة، وثبّت الحزمة فيها عبر `python3 -m pip install PyYAML`. لا ينزّل المثبّت شيئاً. اختر مضيفاً واحداً بإضافة `--host codex` أو `--host claude` لكل أمر، وإلا سيُنشئ الرابطين معاً.
+2. نفّذ الأمر مع `--apply` عند الموافقة فقط. تنسخ العملية المهارة والكتالوج والحزم وأدوات العرض إلى `.agentc/setup-…`، وتربط المضيفين بالنسخة نفسها عبر `.agentc/current`. لا تعدّل الإعدادات العامة. استبعد بيانات العميل في `.agentc/` من النشر.
+3. راجع تقرير `doctor`. تعني `installed: true` سلامة ملفات النسخة والروابط، وتشير `hosts` إلى توفر أوامر المضيفين فقط. راجع `required` عند الفشل. إذا كانت أدوات `optional` ناقصة فستبقى ملفات Mermaid قابلة للتعديل ويمكنك متابعة المقابلة. راجع [أدوات الرسم](../README.md) إذا رغبت في إنشاء المعرض.
+4. افتح مجلد العميل في جلسة جديدة في Codex واكتب `$agentc أريد نظام مواعيد، اسألني ثم أرني مخطط السياق`. في Claude Code ابدأ بـ `/agentc`. حدّد المستخدمين وماذا يحدث عند تعارض حجزين. لمشروع قائم، اطلب «استلم المشروع القائم واستعرض التقنيات والتعارضات قبل التعديل». راجع الأدلة وصحّح الاستنتاجات. لا تشارك أسراراً.
+5. اطلب حفظ الإجابات ثم اكتب «استكمل» بعد إعادة الفتح. اختر الرسومات وراجع الحقائق قبل التوليد. افتح `brief.md` و`index.html` من أحدث مراجعة في `.agentc/discovery/revision-*/`. أضف ملاحظة واضغط **تصدير الملاحظات**، ثم أرسل الملف للوكيل لمراجعة المقترحات قبل اعتماد أي تعديل. عند غياب المعرض راجع `diagrams/*.mmd`. الموافقة على الرسم لا تسمح بتشغيل أدوات خارجية أو نشر المشروع.
+6. للترقية استخدم نسخة المصنع الجديدة مع أوامر الصيانة أدناه. احتفظ بالنسخة السابقة للرجوع إليها بالأمر نفسه. عند وجود تغييرات محلية انسخها خارج مجلد النسخة أولاً. ترفض الترقية استبدال الملفات المعدّلة. الإزالة تُبقي هذه الملفات والإجابات وإعداداتك. راجع المعاينة قبل إضافة `--apply` لكل عملية.
+
+## English
+
+Use a trusted checkout on Linux with Python 3.10+, PyYAML and symlink support. Close active sessions during changes. In the checkout root, run the three commands above one at a time. Set `P` to a separate existing project directory, empty for a new idea or a working copy for adoption. Avoid your home and the factory checkout. If PyYAML is missing, approve and run `python3 -m pip install PyYAML` in your chosen virtual environment. Setup downloads nothing.
+
+1. **Preview.** Check `required`, the snapshot path and the proposed host links. For a single host, append `--host codex` or `--host claude` to every command. The default selects both.
+2. **Install.** Only add `--apply` after reviewing the preview. A single local snapshot contains the shared skill, scripts, catalog, packs and renderer. Both links use `.agentc/current`. Global settings stay untouched. Keep `.agentc/` and private answers out of published files.
+3. **Check.** Run `doctor` without `--apply`. It returns success for intact installed files and links with required prerequisites. `matches_source` compares the snapshot with this checkout. Host and optional tool checks report local presence only. They do not launch hosts or validate login, tool versions or rendering. For an optional gallery, use Node 22 with zlib.crc32, Chromium and the [pinned rendering dependencies](../README.md). Missing tools leave editable Mermaid sources.
+4. **Start or adopt.** Open the client folder in a fresh session. In Codex type `$agentc Interview me about a booking app and propose a context diagram`. For Claude Code start with `/agentc`. Explain who books and how simultaneous bookings should work. For an existing project ask “Adopt this existing project and show me technology evidence and conflicts before changes.” Correct assumptions and ask to save. Keep credentials out of answers.
+5. **Resume and review.** Reopen the folder, invoke the skill and say “Resume”. Confirm the diagram choices and facts, then request generation. Open the latest `.agentc/discovery/revision-*/brief.md` and `index.html`, or review `diagrams/*.mmd` if rendering failed. Add a comment and click **تصدير الملاحظات** to download feedback. Ask the host to check the revision and propose edits before applying them. Diagram approval grants no permission to install other tools, execute code or deploy.
+
+## تجربة عبر الطرفية | CLI walkthrough
+
+Run from the checkout after setup. For Claude-only installs substitute `.claude` for `.agents`. Choose one start command. The interactive interview is in Arabic. The clinic example is for a disposable project only.
+
+```bash
+A="$P/.agents/skills/agentc/scripts/agentc.py"
+python3 -B "$A" --project "$P" --interview
+python3 -B "$A" --project "$P" --request "adopt existing" --save
+python3 -B "$A" --project "$P" --request resume
+```
+
+لتجربة المعرض في مجلد تجريبي فارغ فقط، استخدم مثال العيادة. لا تستبدل إجابات مشروع حقيقي بالمثال.
+
+```bash
+python3 -B "$A" --project "$P" --input examples/clinic.json --diagrams context --generate
+```
+
+## الصيانة | Maintenance
+
+```bash
+python3 setup_agentc.py upgrade --project "$P"
+python3 setup_agentc.py upgrade --project "$P" --apply
+python3 setup_agentc.py doctor --project "$P"
+```
+
+Run upgrade from the new checkout. Keep the earlier checkout to roll back with the same commands. The switch is atomic. If interrupted, check `doctor` for the active version. A forced stop may leave inactive files. Review those manually. Upgrades refuse modified tracked files. Save edits separately before restoring originals. To remove the installation, preview and then apply the commands below. Replaced host links, edited files, extra files, project answers and settings stay in place. Empty parent directories can remain.
+
+```bash
+python3 setup_agentc.py uninstall --project "$P"
+python3 setup_agentc.py uninstall --project "$P" --apply
+```
