@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -281,6 +282,111 @@ def preview(root, components):
     }
 
 
+def active_components(root):
+    """Expose only validated, active, pinned metadata to planning."""
+    _, state = _registry(root)
+    _validate(root, state)
+    result = {}
+    for name, history in sorted(state.items()):
+        item = history[-1]
+        groups = {}
+        for filename in item["files"]:
+            kind, _, path = filename.partition("/")
+            if kind in {"skills", "agents", "workflows", "templates", "tests"} and path:
+                groups.setdefault(kind, set()).add(path.split("/")[0])
+        result[name] = {
+            "version": item["version"],
+            "sha256": item["sha256"],
+            "components": {k: sorted(v) for k, v in groups.items()},
+            "support": "planning",
+        }
+    return result
+
+
+def platform_contract(root, name, language="en"):
+    """The active installation must match the reviewed, bundled pack."""
+    _slug(name)
+    pack = domain_pack({"domain": name, "conversation_language": language})
+    pin = active_components(root).get(name)
+    if not pin or pin["sha256"] != inspect(PACKS / name)["sha256"]:
+        raise ValueError("install the matching bundled domain pack first")
+    return dict(pin, domain=name, acceptance=pack["acceptance"],
+                expert_review=pack["expert_review"], platforms=pack.get("platforms", {}))
+
+
+def compose(root, selections, *, approved=None, dependencies=()):
+    """Plan or apply explicitly selected plugin/component pairs. Never run code."""
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("expected project directory")
+    root = root.resolve()
+    _, state = _registry(root)
+    _validate(root, state)
+    components, contents, pins = [], {}, {}
+    for selection in selections:
+        name, sep, component = selection.partition("/")
+        if not sep or _slug(name) not in state:
+            raise ValueError("expected installed plugin/component")
+        item = state[name][-1]
+        path = _location(root, name, item)
+        meta, data = _snapshot(path)
+        if meta != item:
+            raise ValueError("plugin changed since inspection")
+        prefix = "templates/" + _slug(component) + "/"
+        files = {f[len(prefix):]: b for f, b in data.items() if f.startswith(prefix)}
+        if not files:
+            raise ValueError("unknown or empty component")
+        for target in files:
+            if any(p.startswith(".") for p in Path(target).parts):
+                raise ValueError("hidden files and project settings are protected")
+        pins[selection] = item["sha256"]
+        contents.update(files)
+        components.append(path / "templates" / component)
+    report = preview(root, components)
+    report.update(project=str(root), pins=pins, applied=False)
+    report["sha256"] = _hash(json.dumps(report, sort_keys=True).encode())
+    if approved is None:
+        return report
+    if approved != report["sha256"] or report["conflicts"]:
+        raise ValueError("stale preview or conflicting template paths")
+    if sorted(set(dependencies)) != report["requires_approval"]:
+        raise ValueError("approve exactly the declared dependencies")
+    # O_EXCL under pinned directory descriptors keeps writes inside the project.
+    created = []
+    dirs = {}
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    dirs[Path(".")] = os.open(root, flags)
+    try:
+        for file, data in sorted(contents.items()):
+            parent = Path(".")
+            for part in Path(file).parts[:-1]:
+                child = parent / part
+                if child not in dirs:
+                    try:
+                        os.mkdir(part, dir_fd=dirs[parent])
+                        created.append((dirs[parent], part, os.rmdir))
+                    except FileExistsError:
+                        pass
+                    dirs[child] = os.open(part, flags, dir_fd=dirs[parent])
+                parent = child
+            name = Path(file).name
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600,
+                         dir_fd=dirs[parent])
+            created.append((dirs[parent], name, os.unlink))
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+    except Exception:
+        for directory, name, undo in reversed(created):
+            try:
+                undo(name, dir_fd=directory)
+            except OSError:
+                pass  # Preserve any unexpected additions for manual review.
+        raise
+    finally:
+        for fd in dirs.values():
+            os.close(fd)
+    return dict(report, applied=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -289,6 +395,14 @@ def main():
     domain.add_argument("name", choices=sorted(_DOMAINS))
     domain.add_argument("--language", choices=["ar", "en"], default="ar")
     commands.add_parser("preview").add_argument("components", type=Path, nargs="*")
+    commands.add_parser("active")
+    scope = commands.add_parser("contract")
+    scope.add_argument("name", choices=sorted(_DOMAINS))
+    scope.add_argument("--language", choices=["ar", "en"], default="ar")
+    build = commands.add_parser("compose")
+    build.add_argument("selections", nargs="*")
+    build.add_argument("--approve-sha256")
+    build.add_argument("--dependency", action="append", default=[])
     for action in ["remove", "rollback"]:
         commands.add_parser(action).add_argument("name")
     for action in ["inspect", "install", "update"]:
@@ -304,6 +418,13 @@ def main():
             )
         elif args.action == "preview":
             result = preview(args.root, args.components)
+        elif args.action == "active":
+            result = active_components(args.root)
+        elif args.action == "contract":
+            result = platform_contract(args.root, args.name, args.language)
+        elif args.action == "compose":
+            result = compose(args.root, args.selections, approved=args.approve_sha256,
+                             dependencies=args.dependency)
         elif args.action == "inspect":
             result = inspect(args.path)
         elif args.action in ("remove", "rollback"):

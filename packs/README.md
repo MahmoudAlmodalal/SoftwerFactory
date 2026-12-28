@@ -43,3 +43,27 @@ python3 "$tool" --root /path/to/project preview first/templates/classroom second
 ```
 
 The first command previews a blank start. The second lists proposed paths, conflicts with other components or existing files, and declared dependencies awaiting approval. Both commands are read-only. Review template contents separately for undeclared dependencies.
+
+## Planning and composing from installed plugins
+
+Run `active` to inspect the validated active versions and their component groups.
+Use `contract education --language en` after installing the bundled pack to obtain
+the common acceptance scenario and separate mobile and web checks. Support
+remains at the planning level until device or browser evidence is collected.
+
+```sh
+python3 "$tool" --root /path/to/project compose teaching-tools/classroom reporting/charts
+python3 "$tool" --root /path/to/project compose teaching-tools/classroom reporting/charts --approve-sha256 PREVIEW_DIGEST --dependency vue
+```
+
+The first command previews the selected components. Omit components for a
+blank start. Inspect the proposed contents and any undeclared dependencies
+before applying. Use one `--dependency` per declared dependency. Apply copies
+new files exclusively. Existing paths, hidden settings, symlinked destinations,
+stale pins and changed snapshots stop the operation. No package manager runs.
+Run once at a time in an idle project. Copied files belong to the project and
+survive plugin removal.
+
+لتركيب القوالب استخدم `compose` مع أسماء المكوّنات المثبتة. راجع البصمة
+والملفات والتبعيات قبل الموافقة. يتوقف التركيب عند تعارض المسارات أو تغيّر
+الحزمة. تبقى ملفات العميل عند إزالة الإضافة، ولا تُثبّت تبعيات تلقائياً.

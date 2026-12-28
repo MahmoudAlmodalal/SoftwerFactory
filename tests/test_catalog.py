@@ -112,22 +112,34 @@ class Catalog(unittest.TestCase):
         document.title=JSON.stringify([mismatch,hits,label.includes('تخطيط فقط'),unrelated,matching,verified,ids().length]);
         </script>"""
         page.write_text(page.read_text().replace("</html>", script + "</html>"))
-        result = subprocess.run(
-            [
-                browser,
-                "--headless",
-                "--disable-gpu",
-                "--disable-background-networking",
-                f"--user-data-dir={self.root / 'profile'}",
-                "--dump-dom",
-                page.as_uri(),
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=20,
-        )
-        title = result.stdout.split("<title>")[1].split("</title>")[0]
+        modules = os.getenv("NODE_PATH", str(Path.home() / ".cache/agentc-tools/node_modules"))
+        if shutil.which("node") and any(
+            (Path(d) / "playwright-core").is_dir() for d in modules.split(os.pathsep)
+        ):
+            # Exercise the actual offline HTML even on managed browsers which
+            # prohibit file:// navigation. No local HTTP server is necessary.
+            js = """
+            const {chromium} = require('playwright-core');
+            (async () => {
+              const browser = await chromium.launch({executablePath: process.argv[1]});
+              try {
+                const page = await browser.newPage({offline: true});
+                await page.setContent(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+                console.log(await page.title());
+              } finally { await browser.close(); }
+            })().catch(error => {console.error(error); process.exitCode = 1;});
+            """
+            title = subprocess.check_output(
+                ["node", "-e", js, browser, page], text=True, timeout=30,
+                env=dict(os.environ, NODE_PATH=modules),
+            )
+        else:
+            html = subprocess.check_output(
+                [browser, "--headless", "--disable-gpu", "--disable-background-networking",
+                 f"--user-data-dir={self.root / 'profile'}", "--dump-dom", page.as_uri()],
+                text=True, timeout=20,
+            )
+            title = html.split("<title>")[1].split("</title>")[0]
         react = ["react-best-practices"]
         self.assertEqual(
             json.loads(title), [[], react, True, [], react, [], len(self.entries)]
