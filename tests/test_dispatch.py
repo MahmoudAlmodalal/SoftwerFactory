@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/agentc/scripts"))
 import planning
+import quality
+from test_quality_provider import Provider
 import runtime
 import test_runtime
 
@@ -32,6 +34,23 @@ class DispatchTest(unittest.TestCase):
         import test_subscription
         runner = test_subscription.Fixture()
         with patch.dict(os.environ, {}, clear=True):
+            denied = runtime.runtime(args, runner=runner)
+            self.assertEqual(denied["status"], "blocked")
+            self.assertEqual(denied["used"], 0)
+            self.assertFalse(runner.calls)
+            contract = dict(
+                developer="dev", evaluator="external", workflow="pilot", risks=[],
+                exemptions={}, platform="cli", preview=False, requirements={"F": "change x"},
+                cases=[dict(requirement="F", data="private", expected=[201, 409])],
+            )
+            public = quality.seal(fixture.gate, contract, "broken", "reference", Provider())
+            row = fixture.plan["tasks"][0]
+            row["acceptance_pin"] = public["acceptance"]
+            self.assertFalse(quality.covers_task(fixture.gate, dict(row, acceptance="different")))
+            fixture.plan["id"] = "sealed"
+            preview = fixture.call("plan")
+            fixture.design.authorize("owner", row["id"], row)
+            fixture.gate.approve("owner", "run", "sealed", preview["revision"])
             first = runtime.runtime(args, runner=runner)
             row = first["tasks"]["F-build"]
             self.assertEqual(row["status"], "review", row)

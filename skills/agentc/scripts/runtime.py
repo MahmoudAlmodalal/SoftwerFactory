@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import isolation
+import quality
 import resolver
 import subscription
 from policy import Policy
@@ -449,7 +450,11 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
                 if row["status"] not in ("pending", "failed", "timeout", "paused"):
                     continue
                 try:
-                    decision = design.check(args.actor, key, tasks[key])
+                    task = tasks[key]
+                    decision = design.check(args.actor, key, task)
+                    if any(a["worker"] in subscription.COMMANDS for a in task["attempts"]):
+                        if not quality.covers_task(gate, task):
+                            decision = {"allowed": False, "reason": "missing sealed acceptance"}
                 except (ValueError, AttributeError):
                     decision = {"allowed": False, "reason": "missing task inputs"}
                 if not decision["allowed"]:

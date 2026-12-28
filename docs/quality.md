@@ -55,3 +55,53 @@ python3 skills/agentc/scripts/quality.py --project "$PROJECT" --contract "$PRIVA
 - تتضمن كل ملاحظة `requirement` و`kind`. لا يمنع `advice` النجاح. يحتاج `blocker` إلى `evidence` و`reproduce`، وإلا تُرفض المراجعة الناقصة. يظهر في التقرير الدور ومعرّف الشرط فقط.
 
 لإعادة تجربة الحالات الاصطناعية شغّل `python3 -m unittest discover -s tests -p test_quality.py`.
+
+## Operator execution API
+
+The CLI above only reads fixtures. Use an authenticated evaluator outside
+the checkout for actual checks.
+
+1. Call `quality.seal(policy, contract, before, reference, provider)` before
+   dispatch. Use distinct immutable source IDs. The operator's provider runs
+   each hidden scenario on both versions. Store the returned acceptance digest
+   in the approved task. Expose only the requirements to the worker.
+2. Call `quality.verify(policy, revision, attempt, provider)` with the current
+   five revision fields and the coordinator's attempt counter. This runs
+   applicable checks, verifies outcomes and collects independent reviews
+   only after automated success. Pass the returned report directly to the
+   trusted publisher. On any provider exception withhold approval and
+   reconcile usage before retrying.
+3. The operator supplies a service with authenticated `identity`,
+   `current()` returning the trusted five revision fields,
+   `scenario(source, requirement_id, data)` returning observed outcomes,
+   `check(candidate, name)` returning literal True on success, and
+   `review(candidate, role, requirements)` returning an independent review
+   as in the example. For web supply `page_errors(candidate)`. When required,
+   `preview(candidate)` is a context manager with an `isolated` flag,
+   `redacted_screenshot()` returning image bytes and a `removed` flag
+   after cleanup. Never load the service from project code.
+4. For single-process checks, `quality.isolated_check(files, command, timeout)`
+   runs a command against a disposable copy of exact file bytes. The provider
+   is responsible for obtaining the candidate by SHA, keeping hidden inputs
+   outside the worker, enforcing cost reservations, and using suitable
+   isolated browser, device or build services for multi-process checks.
+
+The test provider simulates reviews and browser evidence. Live GitHub
+publication, independent model sessions and production browser services
+require separately authorized integrations.
+
+### Offline Chromium smoke
+
+`web_preview.SyntheticBrowser(provider, "working")` wraps a synthetic
+provider for the named built-in reservation page. The candidate ID is
+`synthetic-working`. Use `"broken"` and `synthetic-broken` to exercise the
+runtime exception and console error. No user URLs or HTML are accepted.
+Chromium's sandbox stays enabled, the context is offline, and the screenshot
+masks the guest's name. The provider discards the image on preview exit.
+Its report stays in fixture mode and cannot authorize GitHub publication.
+
+With Chromium, Node and the README's playwright-core installed, run
+
+```sh
+AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests -p test_web_preview.py
+```
