@@ -29,3 +29,39 @@ class Entry(unittest.TestCase):
                 )
                 self.assertFalse(Path(tmp, ".agentc").exists())
                 Path(tmp, "README.md").unlink()
+
+    def test_resume_across_hosts(self):
+        with TemporaryDirectory() as tmp:
+            answer = Path(tmp, "answer.json")
+            answer.write_text(
+                json.dumps(
+                    {
+                        "mode": "existing",
+                        "name": "School",
+                        "domain": "education",
+                        "deferred": ["stack"],
+                    }
+                )
+            )
+            Path(tmp, "package-lock.json").touch()
+            Path(tmp, "yarn.lock").touch()
+
+            def call(host, *args):
+                return json.loads(
+                    subprocess.check_output(
+                        [
+                            sys.executable,
+                            host + "/skills/agentc/scripts/agentc.py",
+                            "--project",
+                            tmp,
+                            *args,
+                        ]
+                    )
+                )
+
+            first = call(".agents", "--input", str(answer), "--save")
+            resumed = call(".claude", "--request", "resume")
+            self.assertEqual(first["answers"], resumed["answers"])
+            self.assertTrue(resumed["observed"]["conflicts"])
+            self.assertEqual(resumed["domain_pack"]["id"], "education")
+            self.assertNotIn("stack", resumed["questions"])

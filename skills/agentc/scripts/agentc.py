@@ -12,16 +12,19 @@ from tempfile import NamedTemporaryFile, mkdtemp
 
 import managers
 import planning
+import plugins
 import resolver
 import yaml
-from diagrams import draw, metadata, select
+from adopt import inspect_project
+from diagrams import compare, draw, metadata, select
 from interview import BASE, FOLLOW, analyze
 
 ROOT = Path(__file__).resolve().parents[3]
 CACHE = Path.home() / ".cache"
 ARCH = ROOT / "docs/architecture"
 FIELDS = (
-    set(BASE)
+    plugins.DOMAIN_FIELDS
+    | set(BASE)
     | {v[0] for v in FOLLOW.values()}
     | {
         "features",
@@ -53,6 +56,7 @@ FIELDS = (
         "research",
         "autonomy",
         "deferred",
+        "decisions",
     }
 )
 
@@ -77,6 +81,15 @@ def preview(a):
         raise ValueError("Expected a project name")
     entries = yaml.safe_load((ROOT / "catalog.yaml").read_text())["entries"]
     plan = analyze(a, entries)
+    if a.get("domain"):
+        plan["domain_pack"] = plugins.domain_pack(a)
+        plan["questions"].update(
+            {
+                k: q
+                for k, q in plugins.domain_questions(a).items()
+                if not a.get(k) and k not in a.get("deferred", [])
+            }
+        )
     plan["diagrams"] = select(a, plan["signals"])
     plan["answers"] = a
     plan["stack"] = a.get("stack", {})
@@ -114,7 +127,7 @@ def render(out):
         return result.stderr[:700] or "Rendering failed"
 
 
-def generate(folder, plan):
+def generate(folder, plan, previous=None):
     a = plan["answers"]
     choices = plan["diagrams"]
     if not a.get("name") or not a.get("diagrams") or choices["missing"]:
@@ -187,6 +200,7 @@ def generate(folder, plan):
                 view.update(
                     risk=relevant[0]["evidence"], improve=relevant[0]["improvement"]
                 )
+            compare(view, previous, (target / (key + ".mmd")).read_text())
             views.append(view)
         (out / "views.json").write_text(dump(views))
         error = render(out)
@@ -244,9 +258,49 @@ def main():
     parser.add_argument(
         "--evaluate", type=Path, help="Compare controlled results against a baseline"
     )
+    parser.add_argument("--update", help="Explicitly upgrade pinned skill IDs")
+    parser.add_argument("--setup-mcp", type=Path)
+    parser.add_argument("--approve-setup")
+    parser.add_argument("--choose-connector", type=Path)
+    parser.add_argument("--author-skill", type=Path)
+    parser.add_argument("--verify-skill")
     args = parser.parse_args()
     root = args.project.resolve(strict=True)
     home = Path.home()
+    if args.author_skill:
+        draft = json.loads(args.author_skill.read_text())
+        print(
+            dump(
+                resolver.author(
+                    root,
+                    home,
+                    draft["name"],
+                    draft["description"],
+                    draft["instructions"],
+                )
+            )
+        )
+        return
+    if args.setup_mcp:
+        print(
+            dump(
+                managers.setup_mcp(
+                    json.loads(args.setup_mcp.read_text()),
+                    root,
+                    home,
+                    args.approve_setup,
+                )
+            )
+        )
+        return
+    if args.choose_connector:
+        data = json.loads(args.choose_connector.read_text())
+        print(dump(managers.choose_connector(data["operation"], data["candidates"])))
+        return
+    if args.update:
+        if args.install:
+            parser.error("Choose update or install")
+        args.install = args.update
     if args.evaluate:
         print(dump(resolver.evaluate(json.loads(args.evaluate.read_text()))))
         return
@@ -263,6 +317,11 @@ def main():
     if any(p.is_symlink() for p in (folder.parent, folder, state)):
         raise ValueError("Refusing symlinked discovery storage")
     answers = json.loads(state.read_text()) if state.exists() else {}
+    if args.verify_skill:
+        print(
+            dump(resolver.verify(root, home, args.verify_skill, answers.get("stack")))
+        )
+        return
     existing = any(
         p.name not in {".git", ".agentc", ".agents", ".claude"} for p in root.iterdir()
     )
@@ -296,6 +355,15 @@ def main():
         if not isinstance(patch, dict):
             raise ValueError("Expected JSON object")
         answers.update(patch)
+    inactive = (
+        plugins.DOMAIN_FIELDS - {"domain"} - set(plugins.domain_questions(answers))
+    )
+    for field in inactive:
+        answers.pop(field, None)
+    if "deferred" in answers:
+        answers["deferred"] = [
+            k for k in answers["deferred"] if k not in inactive and not answers.get(k)
+        ]
     if args.diagrams:
         answers["diagrams"] = args.diagrams
     if args.interview:
@@ -310,6 +378,12 @@ def main():
     if args.feedback:
         args.plan = True
     plan = preview(answers)
+    if existing and answers.get("mode") != "new":
+        plan["observed"] = inspect_project(root)
+        plan["observed"]["proposed_stack"] = answers.get("stack")
+        for i, conflict in enumerate(plan["observed"]["conflicts"]):
+            if not answers.get("decisions", {}).get(conflict["reason"]):
+                plan["questions"]["conflict-" + str(i)] = conflict["reason"]
     plan["menu"] = menu
     if args.plan:
         args.generate = True
@@ -318,14 +392,15 @@ def main():
     if args.generate or args.install:
         plan["phase2"] = {
             "skills": resolver.resolve(plan, root, home),
-            "team": managers.team(plan, answers.get("routing", {})),
-            "mcp": managers.integrations(plan, home),
+            "team": managers.team(plan, answers.get("routing", {}), home),
+            "mcp": managers.integrations(plan, home, root),
         }
     if args.install:
         if not state.is_file() or args.generate or args.input or args.interview:
             raise ValueError("Install separately against the saved brief")
         names = [x.strip() for x in args.install.split(",")]
-        print(dump({"installed": resolver.install(plan, root, home, names)}))
+        options = {"update": True} if args.update else {}
+        print(dump({"installed": resolver.install(plan, root, home, names, **options)}))
         return
     if args.generate:
         last = folder / "last-revision"
@@ -349,10 +424,11 @@ def main():
             else {"features": [], "tasks": []}
         )
         work["findings"] = planning.review(plan, work["backlog"])
+        managers.assign(work)
     if args.generate or args.save:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         if args.generate:
-            generate(folder, plan)
+            generate(folder, plan, previous)
             out = Path(plan["revision"])
             planning.save(out, plan, plan["phase2"], previous, notes)
             put(last, out.name)
