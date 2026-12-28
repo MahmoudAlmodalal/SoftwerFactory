@@ -50,3 +50,9 @@ including references, is revalidated against project pins and current approvals.
 For offline execution on Linux, use Landlock ABI 3+ or bubblewrap with private
 namespaces, the system Python interpreter and libseccomp. Both modes deny
 network and process creation inside single-process jobs.
+
+For subscription tasks, call `quality.seal` before approval. Key the public
+requirement by feature ID with the exact acceptance text. Set the build
+row's `acceptance_pin` to the returned `acceptance` digest before computing the
+manifest revision. Missing or changed cases stop dispatch before reservation.
+Only the operator and evaluator access the private contract.

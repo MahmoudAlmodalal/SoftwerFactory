@@ -227,6 +227,23 @@ def seal(policy, contract, before, reference, provider):
     return public
 
 
+def covers_task(policy, task):
+    """A subscription task must match a sealed case in this project's vault."""
+    pin = task.get("acceptance_pin")
+    if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin):
+        return False
+    path = policy.vault / (pin + ".contract")
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        private = json.loads(path.read_text())
+        public = freeze(private)
+        return (public["acceptance"] == pin
+                and public["requirements"][task["feature"]] == task["acceptance"])
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        return False
+
+
 def verify(policy, revision, attempt, provider):
     """Collect independent evidence against one current merged candidate."""
     pin = revision["acceptance"]
