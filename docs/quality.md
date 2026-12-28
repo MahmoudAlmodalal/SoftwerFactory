@@ -1,6 +1,6 @@
 # بوابات الجودة الخمس · AC-09
 
-يشغّل `quality.py` قرار الدمج على بيانات اختبار مسجّلة. يضع `mode=fixture` على كل نتيجة. لا يصلح التقرير لمنح دمج فعلي. لا يشغّل السكربت كود المشروع ولا المتصفح ولا المراجعين، ولا يرفع نتائج إلى GitHub.
+عند تشغيله من الطرفية، يشغّل `quality.py` قرار الدمج على بيانات اختبار مسجّلة. يضع `mode=fixture` على كل نتيجة. لا يصلح التقرير لمنح دمج فعلي. لا يشغّل السكربت كود المشروع ولا المتصفح ولا المراجعين، ولا يرفع نتائج إلى GitHub.
 
 ## قبل التطوير
 
@@ -105,3 +105,53 @@ With Chromium, Node and the README's playwright-core installed, run
 ```sh
 AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests -p test_web_preview.py
 ```
+
+### Local Git evaluator
+
+Use `quality_provider.LocalProvider` for regular-file CLI or API candidates
+that fit the Linux single-process jail. Give the evaluator a private, trusted
+Git mirror containing the baseline, known-good reference, and proposed merge.
+Use full commit IDs. The provider reads raw Git blobs, ignores dirty worktree
+files and rejects links, submodules, trees over 4096 files or 32 MiB, and
+merge commits whose ordered parents differ from the current base and head.
+Each command receives a fresh copy with executable bits preserved.
+
+```python
+from quality_provider import LocalProvider
+import quality
+
+# These inputs and callbacks are supplied by the authenticated evaluator.
+provider = LocalProvider(mirror, evaluator_id, current_revision, commands,
+                         scenario, lookup_review, timeout=10)
+public = quality.seal(policy, contract, baseline_sha, reference_sha, provider)
+# Store public["acceptance"] in the plan and trusted revision source before work.
+# Once the merge commit is present in the mirror, evaluate one approved attempt.
+report = quality.verify(policy, current_revision(), attempt, provider)
+```
+
+- Instantiate a provider per evaluation. `current_revision()` reads the five
+  trusted revision fields independently at the start and end of verification.
+  Do not derive approval pins, tools or commands from the candidate.
+- `commands` maps applicable check names to operator-approved argument lists
+  with absolute executable paths, for example
+  `{"command": ["/usr/bin/python3", "-I", "-S", "app.py"]}`. Missing checks
+  fail. A CLI exit code alone does not supply the required journey,
+  code, test, security and independent acceptance evidence. Set the operator's
+  policy revision to bind the check definitions and evaluator configuration.
+- `scenario(files, requirement, data)` receives a copy of the exact path-to-bytes
+  mapping. Use trusted data readers or an independent isolated evaluator.
+  Never import or execute candidate modules in the coordinator. Do not send
+  private expected results or case data to the candidate process.
+- `lookup_review(revision, role, requirements)` retrieves a prior independent
+  decision from a trusted source. Return the review fields above with the
+  exact `revision` and `role`. A missing reviewer, stale decision, mismatched
+  role or reused session blocks acceptance. The callback authenticates the
+  reviewer. This provider does not start review sessions.
+- Browser diagnostics and preview lifecycle evidence require a separate
+  provider. Missing evidence blocks approval. Use `fixture_only=True` for
+  synthetic exercises so the report cannot be published as verified.
+  A missing object, unsafe tree or evaluator error aborts verification. Do
+  not publish a successful check after an exception.
+
+Run `python3 -B -m unittest discover -s tests -p test_quality_integration.py`
+for disposable Git merge tests with isolated commands and synthetic reviews.
