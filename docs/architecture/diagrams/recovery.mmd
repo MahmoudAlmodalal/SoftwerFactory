@@ -1,0 +1,11 @@
+flowchart TD
+ A["Resume task"] --> B["Load checkpoint and budget"]
+ B --> C["Inspect repository and external state"]
+ C --> D{"Effect already applied?"}
+ D -->|Yes| E["Record existing result"]
+ D -->|Unknown| F["Pause for reconciliation"]
+ D -->|No| G{"Budget and approval valid?"}
+ G -->|Yes| H["Execute once"]
+ G -->|No| F
+ H --> E
+ E --> I["Next pending step"]

@@ -1,0 +1,12 @@
+flowchart TB
+ subgraph Local["Operator device"]
+    H["Codex or Claude Code"] --> C["Coordinator"]
+ end
+ C --> W["Task sandbox"]
+ W -->|Pull request| CI["Protected CI"]
+ CI --> B["Versioned artifact"]
+ B --> S["Staging environment"]
+ S --> T{"Checks and owner approval"}
+ T -->|Same artifact| P["Production"]
+ T -->|Rejected| X["Hold release"]
+ P --> O["Authorized monitoring"]

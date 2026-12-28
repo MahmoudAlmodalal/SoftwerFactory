@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>اختيارات أول أسبوع</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.65 system-ui,sans-serif}
+body{max-width:38rem;margin:4vh auto;padding:0 1rem}
+h2,p{margin:0}
+hr{margin:1.2rem 0;border:0;border-top:1px solid color-mix(in srgb,CanvasText 20%,transparent)}
+label{display:block;margin:1rem 0;font-weight:600}
+select,textarea,button{font:inherit;font-weight:400;border-radius:.65rem;padding:.65rem;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);width:100%;box-sizing:border-box;margin-top:.35rem}
+button:enabled{background:CanvasText;color:Canvas;cursor:pointer}
+#fc-status{margin-top:.6rem}
+</style>
+<body>
+<div id="first-client-ps" lang="ar" dir="rtl">
+  <h2>أول أسبوع في فلسطين</h2>
+  <p class="text-muted text-small" aria-live="polite" id="fc-count">٠ من ٤ اختيارات</p>
+  <hr>
+  <div class="viz-controls">
+    <label class="form-label">١. مع مين بدكم تبلّشوا؟
+      <select class="form-select" name="القطاع">
+        <option value="">اختاروا القطاع</option>
+        <option>صفحات ملابس وإكسسوارات</option>
+        <option>مطاعم وكافيهات</option>
+        <option>صالونات وحلّاقين</option>
+        <option>مكاتب عقارات</option>
+        <option>نقارن بين صفحات البيع والمطاعم</option>
+      </select>
+    </label>
+    <label class="form-label">٢. كيف بدكم توصلوا للزبائن؟
+      <select class="form-select" name="التواصل">
+        <option value="">اختاروا طريقة التواصل</option>
+        <option>رسائل شخصية لكل صفحة</option>
+        <option>زيارات لمحلات قريبة</option>
+        <option>مكالمات مع أصحاب المحلات</option>
+        <option>رسائل وزيارات</option>
+      </select>
+    </label>
+  </div>
+  <div class="viz-controls">
+    <label class="form-label">٣. كم ساعة بالأسبوع بينكم التنين؟
+      <select class="form-select" name="وقتنا الأسبوعي">
+        <option value="">اختاروا مجموع الساعات</option>
+        <option>أقل من ١٠ ساعات</option>
+        <option>من ١٠ إلى ٢٠ ساعة</option>
+        <option>من ٢١ إلى ٤٠ ساعة</option>
+        <option>أكثر من ٤٠ ساعة</option>
+        <option>وقتنا بتغيّر كل أسبوع</option>
+      </select>
+    </label>
+    <label class="form-label">٤. مين رح يتابع مع الزبائن؟
+      <select class="form-select" name="توزيع الأدوار">
+        <option value="">اختاروا توزيع الأدوار</option>
+        <option>واحد للتواصل والثاني للبرمجة</option>
+        <option>نتقاسم التواصل والبرمجة بالتساوي</option>
+        <option>نحضر أول اللقاءات سوا وبعدها نقرّر</option>
+        <option>نبدأ بالرسائل بس، بدون مكالمات</option>
+      </select>
+    </label>
+  </div>
+  <hr>
+  <div class="viz-row">
+    <span id="fc-host" hidden><button class="btn btn-primary" id="fc-send" disabled>إرسال الاختيارات ومتابعة التخطيط</button></span>
+    <button class="btn" id="fc-copy" disabled>نسخ اختياراتي</button>
+  </div>
+  <p id="fc-status" role="status"></p>
+  <div id="fc-backup" hidden><label class="form-label">اختياراتي<textarea rows="5" class="form-control" readonly></textarea></label></div>
+</div>
+<script>
+(()=>{
+  const root=document.getElementById('first-client-ps')
+  const get=s=>root.querySelector(s)
+  const fields=Array.from(root.querySelectorAll('select'))
+  const send=get('#fc-send'), copy=get('#fc-copy'), status=get('#fc-status'), area=get('textarea')
+  const host=null
+  const canSend=typeof host?.sendFollowUpMessage==='function'
+  get('#fc-host').hidden=!canSend
+  if(!canSend) copy.classList.add('btn-primary')
+  const answers=()=>Object.fromEntries(fields.map(f=>[f.name,f.value]))
+  function update(){
+    const n=fields.filter(f=>f.value).length
+    get('#fc-count').textContent=n.toLocaleString('ar-EG')+' من ٤ اختيارات'
+    send.disabled=copy.disabled=n!==4
+    status.textContent=''
+    get('#fc-backup').hidden=true
+    area.value=fields.map(f=>f.name+' — '+f.value).join('، ')+'. كمّل معنا خطة أول أسبوع بناءً على اختياراتنا، وخلّي الأسئلة الجاية بالضغط.'
+  }
+  function restore(state){
+    fields.forEach(f=>{
+      const v=state?.modelContent?.[f.name]
+      f.value=Array.from(f.options).some(o=>o.value===v)?v:''
+    })
+    update()
+  }
+  restore(host?.widgetState)
+  window.addEventListener('openai:set_globals',e=>{
+    const globals=e.detail?.globals
+    if(globals && 'widgetState' in globals) restore(globals.widgetState)
+  })
+  root.addEventListener('change',()=>{
+    update()
+    host?.setWidgetState?.({modelContent:answers(),privateContent:null})?.catch(()=>{})
+  })
+  send.onclick=async()=>{
+    try {await host.sendFollowUpMessage({prompt:area.value,title:'متابعة خطة أول أسبوع'})}
+    catch {status.textContent='تعذّر الإرسال. انسخ اختياراتك والصقها بالمحادثة.'}
+  }
+  copy.onclick=async()=>{
+    try {await navigator.clipboard.writeText(area.value)}
+    catch {
+      get('#fc-backup').hidden=false
+      area.focus()
+      area.select()
+      let done=false
+      try {done=document.execCommand('copy')} catch {}
+      if(!done){status.textContent='انسخ النص المحدّد والصقه بالمحادثة.';return}
+      get('#fc-backup').hidden=true
+    }
+    status.textContent='تم النسخ. الصقها بالمحادثة واضغط إرسال.'
+  }
+})()
+</script>
+</body>
+</html>

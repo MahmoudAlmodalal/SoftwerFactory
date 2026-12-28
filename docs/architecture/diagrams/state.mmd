@@ -1,0 +1,17 @@
+stateDiagram-v2
+  [*] --> Planning
+  Planning --> AwaitingApproval
+  AwaitingApproval --> Ready: Approved revision
+  AwaitingApproval --> Planning: Changes requested
+  Ready --> Running
+  Running --> Checking
+  Checking --> Running: Retry allowed
+  Checking --> Blocked: Limit reached
+  Running --> Paused: Interrupted
+  Paused --> Running: Reconcile checkpoint
+  Blocked --> Planning: Owner revises scope
+  Checking --> PullRequest: Passed
+  PullRequest --> Checking: New revision
+  PullRequest --> Staged: Merge checks passed
+  Staged --> Released: Release approved and verified
+  Released --> [*]

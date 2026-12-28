@@ -1,0 +1,13 @@
+flowchart TD
+ A["Required responsibility"] --> B{"Compatible approved skill?"}
+ B -->|Yes| L["Pin one version"]
+ B -->|No| C["Isolated search or creation"]
+ C --> D{"License and tests pass?"}
+ D -->|No| E["Record gap and pause task"]
+ D -->|Yes| F{"Low risk?"}
+ F -->|No| G["Human approval"]
+ F -->|Yes| L
+ G -->|Approved| L
+ G -->|Rejected| E
+ L --> H["Check dependency permissions"]
+ H -->|Allowed| I["Activate for task"]

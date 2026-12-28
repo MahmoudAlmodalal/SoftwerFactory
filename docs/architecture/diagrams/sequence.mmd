@@ -1,0 +1,20 @@
+sequenceDiagram
+  actor Owner
+  participant C as Coordinator
+  participant W as Worker
+  participant V as Evaluator
+  participant G as GitHub
+  Owner->>C: Approve scope and architecture
+  C->>W: Isolated task and visible criteria
+  W-->>C: Candidate revision
+  C->>V: Run checks and independent review
+  alt Failed
+    V-->>C: Redacted findings
+    C-->>Owner: Retry within budget or escalate
+  else Passed
+    V-->>C: Evidence reference
+    C->>G: Open pull request
+    G->>V: Verify merged candidate
+    V-->>G: Required check result
+    G-->>Owner: Merge status or approval request
+  end

@@ -1,0 +1,33 @@
+[
+  {
+    "id": "F01-spec",
+    "feature": "F01",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — حجز موعد عيادة",
+    "depends": [],
+    "acceptance": "طلبان متزامنان ينتجان حجزاً واحداً فقط",
+    "status": "draft"
+  },
+  {
+    "id": "F01-build",
+    "feature": "F01",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — حجز موعد عيادة",
+    "depends": [
+      "F01-spec"
+    ],
+    "acceptance": "طلبان متزامنان ينتجان حجزاً واحداً فقط",
+    "status": "draft"
+  },
+  {
+    "id": "F01-review",
+    "feature": "F01",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — حجز موعد عيادة",
+    "depends": [
+      "F01-build"
+    ],
+    "acceptance": "طلبان متزامنان ينتجان حجزاً واحداً فقط",
+    "status": "draft"
+  }
+]

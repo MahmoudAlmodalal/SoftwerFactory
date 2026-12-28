@@ -1,0 +1,10 @@
+flowchart TB
+ A["Idea or existing project"] --> B["Interview and scope"]
+ B --> C["Visual architecture and options"]
+ C --> D{"Owner review"}
+ D -->|Revise| C
+ D -->|Approve| E["Implementation and checks"]
+ E --> F["Preview"]
+ F --> G{"Release decision"}
+ G -->|Request changes| B
+ G -->|Approve| H["Delivery and maintenance"]

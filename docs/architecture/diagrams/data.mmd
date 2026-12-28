@@ -1,0 +1,22 @@
+erDiagram
+  PROJECT ||--o{ BLUEPRINT : versions
+  PROJECT ||--o{ TASK : contains
+  BLUEPRINT ||--o{ DECISION : receives
+  BLUEPRINT ||--o{ TASK : governs
+  TASK ||--o{ RUN : attempts
+  RUN ||--o{ EVIDENCE : produces
+  TASK ||--o{ SKILL_PIN : requires
+  BLUEPRINT {
+    string id PK
+    string fingerprint
+    string spec_revision
+  }
+  RUN {
+    string id PK
+    string code_revision
+    int attempt
+  }
+  EVIDENCE {
+    string id PK
+    string protected_ref
+  }

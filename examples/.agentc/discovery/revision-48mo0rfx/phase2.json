@@ -1,0 +1,396 @@
+{
+  "skills": {
+    "matches": [
+      {
+        "id": "grilling",
+        "responsibility": "مقابلة المتطلبات",
+        "status": "needs-review",
+        "sha256": "224a7da8352bca075e4e6df85a008aff9d55ded1b28d71502043695ceae48a28"
+      },
+      {
+        "id": "to-spec",
+        "responsibility": "صياغة المواصفات",
+        "status": "needs-review",
+        "sha256": "5674e06f27496ca3f1de72de8619061f675bd64154ca39e0827902d54597b686"
+      },
+      {
+        "id": "codebase-design",
+        "responsibility": "تصميم حدود الوحدات",
+        "status": "needs-review",
+        "sha256": "d31c8b1c5a90b952e87fdec033f0027356859347fdc03a8ea04d8a87ede51261"
+      },
+      {
+        "id": "ui-ux-pro-max",
+        "responsibility": "تصميم الواجهات",
+        "status": "needs-review",
+        "sha256": "29f25c176922039f4a08a3a318fbc6f8bbaee824d0cea23e945b29edf53fd1a6"
+      },
+      {
+        "id": "react-best-practices",
+        "responsibility": "تطوير React",
+        "status": "needs-review",
+        "sha256": "190797a1e741f9f16debd64e30258ea469953ab0ee3ebf75ad20c9348011d8ab"
+      },
+      {
+        "id": "django-package-per-layer",
+        "responsibility": "تنظيم وحدات Django",
+        "status": "needs-review",
+        "sha256": "2d442f26ac99aa1a94cfa774a37f1d8da3d00f19a702702e0aa2dd78a562da90"
+      },
+      {
+        "id": "supabase-postgres-best-practices",
+        "responsibility": "تحسين PostgreSQL",
+        "status": "needs-review",
+        "sha256": "13899f801dfa4d326ad70ef82b0221386c8462cc3539b087d5acd90de333bf96"
+      },
+      {
+        "id": "tdd",
+        "responsibility": "تطوير بالاختبارات",
+        "status": "needs-review",
+        "sha256": "bc34c40fa78accf21b0ea518124bfe379ed76dbf9f069f88a0f195797ad938ad"
+      },
+      {
+        "id": "security-audit-skill",
+        "responsibility": "المراجعة الأمنية الدفاعية",
+        "status": "not-found"
+      },
+      {
+        "id": "domain-modeling",
+        "responsibility": "توثيق مصطلحات المجال",
+        "status": "needs-review",
+        "sha256": "db67f4112eaa4590703d506f8f942212535f8b33470ce90b9e2e2db278c5ae7b"
+      },
+      {
+        "id": "web-design-guidelines",
+        "responsibility": "مراجعة الوصول للويب",
+        "status": "not-found"
+      }
+    ],
+    "local_gap_candidates": {
+      "security-audit-skill": [],
+      "web-design-guidelines": []
+    },
+    "requests": [
+      {
+        "category": "security-audit-skill",
+        "query": "security-audit-skill agent skill SKILL.md",
+        "local": []
+      },
+      {
+        "category": "web-design-guidelines",
+        "query": "web-design-guidelines agent skill SKILL.md",
+        "local": []
+      }
+    ]
+  },
+  "team": {
+    "detected": [
+      "codex",
+      "claude",
+      "gemini",
+      "opencode"
+    ],
+    "roles": [
+      {
+        "role": "Accessibility reviewer",
+        "tool": "claude",
+        "session": "independent",
+        "skills": [
+          "web-design-guidelines"
+        ]
+      },
+      {
+        "role": "Architect",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "codebase-design"
+        ]
+      },
+      {
+        "role": "Backend engineer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "django-package-per-layer"
+        ]
+      },
+      {
+        "role": "Database engineer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "supabase-postgres-best-practices"
+        ]
+      },
+      {
+        "role": "Designer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "ui-ux-pro-max"
+        ]
+      },
+      {
+        "role": "Developer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": []
+      },
+      {
+        "role": "Frontend engineer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "react-best-practices"
+        ]
+      },
+      {
+        "role": "Interviewer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "grilling"
+        ]
+      },
+      {
+        "role": "Planner",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": []
+      },
+      {
+        "role": "Product manager",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "to-spec"
+        ]
+      },
+      {
+        "role": "QA engineer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": []
+      },
+      {
+        "role": "Reviewer",
+        "tool": "claude",
+        "session": "independent",
+        "skills": []
+      },
+      {
+        "role": "Security reviewer",
+        "tool": "claude",
+        "session": "independent",
+        "skills": [
+          "security-audit-skill"
+        ]
+      },
+      {
+        "role": "Technical writer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "domain-modeling"
+        ]
+      },
+      {
+        "role": "Test engineer",
+        "tool": "codex",
+        "session": "isolated",
+        "skills": [
+          "tdd"
+        ]
+      }
+    ],
+    "token_limit": 30000,
+    "execution": "proposal-only"
+  },
+  "mcp": {
+    "servers": [
+      {
+        "id": "playwright-mcp",
+        "server": "playwright",
+        "status": "not-configured",
+        "connected": false
+      }
+    ],
+    "unreadable": []
+  },
+  "backlog": {
+    "features": [
+      {
+        "id": "SLOTS",
+        "title": "عرض المواعيد المتاحة",
+        "epic": "إدارة المواعيد",
+        "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+        "depends": [],
+        "wave": 1
+      },
+      {
+        "id": "BOOK",
+        "title": "حجز موعد",
+        "epic": "إدارة المواعيد",
+        "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+        "depends": [
+          "SLOTS"
+        ],
+        "wave": 2
+      },
+      {
+        "id": "NOTIFY",
+        "title": "إعادة محاولة إرسال التذكير عند فشل الخدمة",
+        "epic": "رسائل التذكير",
+        "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+        "depends": [
+          "BOOK"
+        ],
+        "wave": 3
+      },
+      {
+        "id": "CANCEL",
+        "title": "إلغاء الحجز",
+        "epic": "إدارة المواعيد",
+        "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+        "depends": [
+          "BOOK"
+        ],
+        "wave": 3
+      }
+    ],
+    "tasks": [
+      {
+        "id": "SLOTS-spec",
+        "feature": "SLOTS",
+        "role": "Planner",
+        "objective": "حدّد اختبارات قبول مستقلة — عرض المواعيد المتاحة",
+        "depends": [],
+        "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+        "status": "draft"
+      },
+      {
+        "id": "SLOTS-build",
+        "feature": "SLOTS",
+        "role": "Developer",
+        "objective": "نفّذ الميزة واختبارات الوحدة — عرض المواعيد المتاحة",
+        "depends": [
+          "SLOTS-spec"
+        ],
+        "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+        "status": "draft"
+      },
+      {
+        "id": "SLOTS-review",
+        "feature": "SLOTS",
+        "role": "Reviewer",
+        "objective": "راجع المتطلبات والكود وأدلة القبول — عرض المواعيد المتاحة",
+        "depends": [
+          "SLOTS-build"
+        ],
+        "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+        "status": "draft"
+      },
+      {
+        "id": "BOOK-spec",
+        "feature": "BOOK",
+        "role": "Planner",
+        "objective": "حدّد اختبارات قبول مستقلة — حجز موعد",
+        "depends": [
+          "SLOTS-review"
+        ],
+        "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+        "status": "draft"
+      },
+      {
+        "id": "BOOK-build",
+        "feature": "BOOK",
+        "role": "Developer",
+        "objective": "نفّذ الميزة واختبارات الوحدة — حجز موعد",
+        "depends": [
+          "BOOK-spec"
+        ],
+        "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+        "status": "draft"
+      },
+      {
+        "id": "BOOK-review",
+        "feature": "BOOK",
+        "role": "Reviewer",
+        "objective": "راجع المتطلبات والكود وأدلة القبول — حجز موعد",
+        "depends": [
+          "BOOK-build"
+        ],
+        "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+        "status": "draft"
+      },
+      {
+        "id": "NOTIFY-spec",
+        "feature": "NOTIFY",
+        "role": "Planner",
+        "objective": "حدّد اختبارات قبول مستقلة — إعادة محاولة إرسال التذكير عند فشل الخدمة",
+        "depends": [
+          "BOOK-review"
+        ],
+        "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+        "status": "draft"
+      },
+      {
+        "id": "NOTIFY-build",
+        "feature": "NOTIFY",
+        "role": "Developer",
+        "objective": "نفّذ الميزة واختبارات الوحدة — إعادة محاولة إرسال التذكير عند فشل الخدمة",
+        "depends": [
+          "NOTIFY-spec"
+        ],
+        "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+        "status": "draft"
+      },
+      {
+        "id": "NOTIFY-review",
+        "feature": "NOTIFY",
+        "role": "Reviewer",
+        "objective": "راجع المتطلبات والكود وأدلة القبول — إعادة محاولة إرسال التذكير عند فشل الخدمة",
+        "depends": [
+          "NOTIFY-build"
+        ],
+        "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+        "status": "draft"
+      },
+      {
+        "id": "CANCEL-spec",
+        "feature": "CANCEL",
+        "role": "Planner",
+        "objective": "حدّد اختبارات قبول مستقلة — إلغاء الحجز",
+        "depends": [
+          "BOOK-review"
+        ],
+        "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+        "status": "draft"
+      },
+      {
+        "id": "CANCEL-build",
+        "feature": "CANCEL",
+        "role": "Developer",
+        "objective": "نفّذ الميزة واختبارات الوحدة — إلغاء الحجز",
+        "depends": [
+          "CANCEL-spec"
+        ],
+        "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+        "status": "draft"
+      },
+      {
+        "id": "CANCEL-review",
+        "feature": "CANCEL",
+        "role": "Reviewer",
+        "objective": "راجع المتطلبات والكود وأدلة القبول — إلغاء الحجز",
+        "depends": [
+          "CANCEL-build"
+        ],
+        "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+        "status": "draft"
+      }
+    ]
+  },
+  "findings": []
+}

@@ -1,0 +1,9 @@
+flowchart LR
+  A["Interview"] --> B["Specification"]
+  B --> C["Architecture review"]
+  C --> D["Dependency planner"]
+  D --> G{"Policy gate"}
+  X["Direct skill call"] --> G
+  G -->|Allowed| R["Agent router"]
+  G -->|Blocked| Q["Decision request"]
+  R --> T["Task tracker"]

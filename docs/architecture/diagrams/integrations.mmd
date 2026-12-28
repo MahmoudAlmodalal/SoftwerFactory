@@ -1,0 +1,10 @@
+flowchart LR
+ A["Task"] --> B["Permission and cost check"]
+ B --> C{"Choose one connector"}
+ C --> M["MCP"]
+ C --> L["CLI"]
+ C --> R["API"]
+ M --> D["Target service"]
+ L --> D
+ R --> D
+ D --> E["Result reference"]

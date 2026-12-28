@@ -1,0 +1,10 @@
+flowchart TB
+  H["Host skill"] --> C["Python coordinator"]
+  C --> S["Project files and task state"]
+  C --> P["Protected policy and approval store"]
+  C --> R["Agent adapter"]
+  R --> W["Isolated task workspace"]
+  C --> V["Independent evaluator"]
+  V -->|Black-box checks| W
+  V --> E["Protected evidence"]
+  V -->|Check status| G["GitHub"]

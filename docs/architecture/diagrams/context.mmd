@@ -1,0 +1,8 @@
+flowchart LR
+  Owner["Product owner"] -->|Acceptance and release decisions| F["AgentC"]
+  Operator["Developer or idea owner"] -->|Brief and feedback| F
+  F -->|Plans and diagrams| Operator
+  F -->|Work items| Hosts["Codex / Claude Code"]
+  F -->|PR and check requests| GH["GitHub"]
+  F -->|Approved artifacts| Target["Customer environment"]
+  Target -->|Authorized alerts| F

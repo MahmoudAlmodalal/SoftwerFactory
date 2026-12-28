@@ -1,0 +1,10 @@
+flowchart TD
+  A["Requirements and constraints"] --> B["Draft views and options"]
+  B --> C["Independent architecture review"]
+  C --> D["Show findings and trade-offs"]
+  D --> E{"Owner decision"}
+  E -->|Request changes| F["Revise sources and show diff"]
+  F --> C
+  E -->|Approve revision| G["Record decision and fingerprint"]
+  G --> H["Release affected tasks"]
+  E -->|Defer| I["Keep dependent tasks paused"]

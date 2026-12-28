@@ -1,0 +1,14 @@
+flowchart TB
+  subgraph Trusted["Protected control plane"]
+    P["Policy and secrets"] --> C["Coordinator"]
+    E["Private scenarios"] --> V["Evaluator"]
+    V --> S["Evidence store"]
+  end
+  subgraph Isolated["Task environment"]
+    W["Developer"] --> A["Test application"]
+  end
+  C -->|Scoped task| W
+  V -->|Synthetic requests| A
+  A -->|Responses| V
+  V -->|Redacted findings| W
+  S -->|Status only| G["Pull request"]

@@ -1,0 +1,316 @@
+"""Traceable planning deliverables. No network calls, model calls or approvals."""
+
+import hashlib
+import json
+import re
+
+
+def schedule(a):
+    features = a.get("features") or a.get("goal")
+    if isinstance(features, str):
+        features = [features]
+    if not isinstance(features, list) or not features:
+        raise ValueError("Provide goal or features to plan")
+    backlog = {}
+    for i, raw in enumerate(features, 1):
+        f = {"title": raw} if isinstance(raw, str) else raw
+        if (
+            not isinstance(f, dict)
+            or not isinstance(f.get("title"), str)
+            or not f["title"].strip()
+        ):
+            raise ValueError("Each feature needs a title")
+        key = f.get("id", f"F{i:02d}")
+        deps = f.get("depends", [])
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,48}", key)
+            or key in backlog
+        ):
+            raise ValueError("Feature ID invalid or repeated")
+        if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+            raise ValueError("Use a list of dependency IDs")
+        backlog[key] = {
+            "id": key,
+            "title": f["title"],
+            "epic": f.get("epic") or a.get("goal") or a["name"],
+            "acceptance": f.get("acceptance")
+            or (a.get("acceptance") if len(features) == 1 else None),
+            "depends": deps,
+        }
+    done = set()
+    tasks = []
+    wave = 0
+    while len(done) < len(backlog):
+        batch = [
+            f for k, f in backlog.items() if k not in done and set(f["depends"]) <= done
+        ]
+        if not batch:
+            raise ValueError(
+                "Unknown dependency or cycle: " + ", ".join(sorted(set(backlog) - done))
+            )
+        wave += 1
+        for f in batch:
+            key = f["id"]
+            f["wave"] = wave
+            previous = [d + "-review" for d in f["depends"]]
+            for step, role, action in [
+                ("spec", "Planner", "حدّد اختبارات قبول مستقلة"),
+                ("build", "Developer", "نفّذ الميزة واختبارات الوحدة"),
+                ("review", "Reviewer", "راجع المتطلبات والكود وأدلة القبول"),
+            ]:
+                tid = key + "-" + step
+                tasks.append(
+                    {
+                        "id": tid,
+                        "feature": key,
+                        "role": role,
+                        "objective": action + " — " + f["title"],
+                        "depends": previous,
+                        "acceptance": f["acceptance"],
+                        "status": "draft",
+                    }
+                )
+                previous = [tid]
+            done.add(key)
+    return {
+        "features": sorted(backlog.values(), key=lambda f: f["wave"]),
+        "tasks": tasks,
+    }
+
+
+def review(plan, board):
+    a = plan["answers"]
+    findings = []
+
+    def add(key, evidence, fix, views=()):
+        findings.append(
+            {"id": key, "evidence": evidence, "improvement": fix, "views": list(views)}
+        )
+
+    if plan["questions"]:
+        add(
+            "requirements",
+            ", ".join(plan["questions"]),
+            "أكمل الإجابات المفتوحة أو وثّق سبب استبعادها.",
+        )
+    for f in board["features"]:
+        if not f["acceptance"]:
+            add(
+                "acceptance-" + f["id"],
+                f["title"],
+                "حدّد نتيجة قابلة للقياس لهذه الميزة.",
+            )
+    if "sensitive" in plan["signals"] and not a.get("flows"):
+        add(
+            "privacy",
+            "لا توجد تدفقات موثقة للبيانات الحساسة",
+            "حدّد المرسل والمستلم والبيانات المسموحة.",
+            ["trust"],
+        )
+    if a.get("services") and not a.get("failure"):
+        add(
+            "external-failure",
+            str(a["services"]),
+            "حدّد سلوك انقطاع التكامل وإعادة المحاولة دون تكرار الأثر.",
+            ["integrations", "sequence"],
+        )
+    if a.get("hosts") and not a.get("rollback"):
+        add(
+            "rollback",
+            "بيئة نشر بلا خطة استعادة",
+            "حدّد النسخة التي نرجع إليها وكيفية التحقق من سلامة البيانات.",
+            ["deployment"],
+        )
+    for field, view in [
+        ("edges", "components"),
+        ("transitions", "state"),
+        ("steps", "journey"),
+    ]:
+        edges = a.get(field, [])
+        nodes = {}
+        for x, _, y in edges:
+            nodes.setdefault(x, set()).add(y)
+            nodes.setdefault(y, set()).add(x)
+        if nodes:
+            pending = [next(iter(nodes))]
+            seen = set()
+            while pending:
+                node = pending.pop()
+                if node not in seen:
+                    seen.add(node)
+                    pending.extend(nodes[node] - seen)
+            if len(seen) < len(nodes):
+                add(
+                    "disconnected-" + field,
+                    ", ".join(sorted(set(nodes) - seen)),
+                    "تحقق من المسارات المنفصلة أو وثّق سبب فصلها.",
+                    [view],
+                )
+    for item in plan["diagrams"]["missing"]:
+        add(
+            "incomplete-" + item,
+            plan["diagrams"]["missing"][item],
+            "استكمل حقائق الرسم أو غيّر الاختيار.",
+            [item],
+        )
+    return findings
+
+
+def feedback(path, previous):
+    manifest = json.loads((previous / "review-manifest.json").read_text())
+    payload = json.loads(path.read_text())
+    if not payload.get("revision") or payload["revision"] != manifest["revision"]:
+        raise ValueError("Feedback belongs to another architecture revision")
+    seen = set()
+    items = payload.get("report")
+    if not isinstance(items, list) or not items:
+        raise ValueError("Empty feedback")
+    for row in items:
+        key = row["id"]
+        if (
+            key not in manifest["hashes"]
+            or key in seen
+            or not re.fullmatch("[a-z-]+", key)
+        ):
+            raise ValueError("Unexpected feedback diagram")
+        digest = hashlib.sha256(
+            (previous / "diagrams" / (key + ".mmd")).read_bytes()
+        ).hexdigest()
+        if digest != row["hash"] or digest != manifest["hashes"][key]:
+            raise ValueError("Diagram changed since feedback")
+        seen.add(key)
+    return items
+
+
+def save(out, plan, work, previous, notes):
+    a = plan["answers"]
+    board = work["backlog"]
+
+    def write(name, rows):
+        (out / name).write_text("\n".join(rows) + "\n")
+
+    def data(name, value):
+        write(name, [json.dumps(value, ensure_ascii=False, indent=2)])
+
+    data("phase2.json", work)
+    data("tasks.json", board["tasks"])
+    write(
+        "PRD.md",
+        [
+            "# " + a["name"],
+            "",
+            "مسودة للمراجعة",
+            "",
+            *[
+                f"- **{k}** — {a.get(k) or 'غير محدد'}"
+                for k in (
+                    "goal",
+                    "users",
+                    "platforms",
+                    "languages",
+                    "stack",
+                    "constraints",
+                    "data",
+                    "privacy",
+                    "acceptance",
+                    "preserve",
+                )
+            ],
+            "",
+            "## المتطلبات",
+            *[
+                f"- {f['id']} · {f['title']} — {f['acceptance'] or 'يتطلب معيار قبول'}"
+                for f in board["features"]
+            ],
+            "",
+            "## أسئلة متبقية",
+            *["- " + q for q in plan["questions"].values()],
+        ],
+    )
+    roadmap = [
+        "# خطة الإصدارات",
+        "",
+        "المراحل مرتبة حسب الاعتماديات. يلزم اعتماد الخطة قبل التنفيذ.",
+    ]
+    epics = {}
+    for f in board["features"]:
+        epics.setdefault(f["epic"], []).append(f["id"])
+    for title, ids in epics.items():
+        roadmap.append(f"- {title} · {', '.join(ids)}")
+    wave = 0
+    for f in board["features"]:
+        if f["wave"] != wave:
+            wave = f["wave"]
+            roadmap.extend(["", f"## المرحلة {wave}"])
+        roadmap.append(f"### {f['id']} · {f['title']}")
+        roadmap.append("يعتمد على " + (", ".join(f["depends"]) or "لا شيء"))
+        roadmap.extend(
+            f"- [ ] {t['id']} · {t['role']} · {t['objective']}"
+            for t in board["tasks"]
+            if t["feature"] == f["id"]
+        )
+    write("roadmap.md", roadmap)
+    lines = [
+        "# مراجعة المعمارية",
+        "",
+        "فحص قواعد آلي، والقرار البشري ما زال مطلوباً.",
+        "",
+    ]
+    lines.extend(
+        f"- **{f['id']}** · {f['evidence']} — {f['improvement']}"
+        for f in work["findings"]
+    )
+    if not work["findings"]:
+        lines.append("لم تظهر ملاحظات ضمن القواعد المطبقة.")
+    if previous:
+        old = json.loads((previous / "plan.json").read_text())["answers"]
+        changed = [k for k in sorted(set(old) | set(a)) if old.get(k) != a.get(k)]
+
+        def diagrams(folder):
+            return {
+                p.stem: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in (folder / "diagrams").glob("*.mmd")
+            }
+
+        before, after = diagrams(previous), diagrams(out)
+        delta = [
+            k for k in sorted(set(before) | set(after)) if before.get(k) != after.get(k)
+        ]
+        lines.extend(
+            [
+                "",
+                "## مقارنة مع " + previous.name,
+                "- حقول تغيّرت · " + (", ".join(changed) or "لا تغيير"),
+                "- رسومات تغيّرت · " + (", ".join(delta) or "لا تغيير"),
+            ]
+        )
+    if notes:
+        lines.extend(["", "## ملاحظات النسخة السابقة"])
+        lines.extend(f"- {n['id']} · {n['status']} · {n['note']}" for n in notes)
+        data("previous-feedback.json", notes)
+    write("architecture-review.md", lines)
+    write(
+        "team.md",
+        [
+            "# الفريق المقترح",
+            "",
+            *[
+                f"- {r['role']} · {r['tool'] or 'غير متوفر'} · {r['session']} · {', '.join(r['skills'])}"
+                for r in work["team"]["roles"]
+            ],
+            "",
+            "## التكاملات",
+            *[f"- {m['server']} · {m['status']}" for m in work["mcp"]["servers"]],
+            "",
+            "## المهارات",
+            *[f"- {s['id']} · {s['status']}" for s in work["skills"]["matches"]],
+            "",
+            "## طلبات تجهيز التخصصات",
+            *[f"- {r['category']} · {r['query']}" for r in work["skills"]["requests"]],
+        ],
+    )
+    with (out / "brief.md").open("a") as fp:
+        fp.write(
+            "\n[المتطلبات](PRD.md) · [الخطة](roadmap.md) · [الفريق](team.md) · [المراجعة](architecture-review.md)\n"
+        )

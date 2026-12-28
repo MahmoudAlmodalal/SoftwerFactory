@@ -1,0 +1,10 @@
+flowchart LR
+ S["staging"] --> F["feat or fix"]
+ F --> Q["PR and checks"]
+ Q -->|Squash| B["Updated staging"]
+ B --> R["Release PR and approval"]
+ R -->|Merge commit| M["main"]
+ M --> H["hotfix"]
+ H --> A["Checks and approval"]
+ A -->|Merge commit| N["Patched main"]
+ N -->|Back-merge PR| T["Verified staging"]

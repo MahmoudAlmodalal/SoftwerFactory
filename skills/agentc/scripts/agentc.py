@@ -1,0 +1,344 @@
+"""Project-local AgentC interview and architecture previews."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import NamedTemporaryFile, mkdtemp
+
+import managers
+import planning
+import resolver
+import yaml
+from diagrams import draw, metadata, select
+from interview import BASE, FOLLOW, analyze
+
+ROOT = Path(__file__).resolve().parents[3]
+CACHE = Path.home() / ".cache"
+ARCH = ROOT / "docs/architecture"
+FIELDS = (
+    set(BASE)
+    | {v[0] for v in FOLLOW.values()}
+    | {
+        "features",
+        "services",
+        "deployment",
+        "categories",
+        "tags",
+        "preserve",
+        "components",
+        "journey",
+        "states",
+        "edges",
+        "steps",
+        "transitions",
+        "messages",
+        "flows",
+        "hosts",
+        "relations",
+        "diagrams",
+        "reviews",
+        "actions",
+        "links",
+        "pipeline",
+        "rollback",
+        "routing",
+    }
+)
+
+
+def dump(obj):
+    return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
+
+
+def put(path, data):
+    with NamedTemporaryFile("w", dir=path.parent, encoding="utf8", delete=False) as f:
+        f.write(data)
+    os.replace(f.name, path)
+
+
+def preview(a):
+    if not isinstance(a, dict) or set(a) - FIELDS:
+        raise ValueError(
+            "Check interview field names: "
+            + str(set(a) - FIELDS if isinstance(a, dict) else "expected object")
+        )
+    if "name" in a and not isinstance(a["name"], str):
+        raise ValueError("Expected a project name")
+    entries = yaml.safe_load((ROOT / "catalog.yaml").read_text())["entries"]
+    plan = analyze(a, entries)
+    plan["diagrams"] = select(a, plan["signals"])
+    plan["answers"] = a
+    return plan
+
+
+def render(out):
+    browsers = sorted(
+        (CACHE / "ms-playwright").glob(
+            "chromium_headless_shell-*/*/chrome-headless-shell"
+        )
+    )
+    exe = (
+        os.getenv("AGENTC_CHROMIUM")
+        or shutil.which("chromium")
+        or (str(browsers[-1]) if browsers else "")
+    )
+    if not exe or not shutil.which("node"):
+        return "Chromium or Node unavailable. Mermaid files retained."
+    env = os.environ.copy()
+    env.setdefault("NODE_PATH", str(CACHE / "agentc-tools/node_modules"))
+    try:
+        result = subprocess.run(
+            ["node", str(ARCH / "render.cjs"), exe, str(out)],
+            env=env,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "Renderer timed out. Mermaid files retained."
+    if result.returncode:
+        return result.stderr[:700] or "Rendering failed"
+
+
+def generate(folder, plan):
+    a = plan["answers"]
+    choices = plan["diagrams"]
+    if not a.get("name") or not a.get("diagrams") or choices["missing"]:
+        raise ValueError(
+            "Set name and diagrams, then resolve missing diagram facts before generating."
+        )
+    out = Path(mkdtemp(prefix="revision-", dir=folder))
+    labels = {
+        "name": "الاسم",
+        "mode": "نوع العمل",
+        "goal": "الهدف",
+        "users": "المستخدمون",
+        "platforms": "المنصات",
+        "stack": "التقنيات",
+        "languages": "اللغات",
+        "constraints": "القيود",
+        "acceptance": "معايير القبول",
+        "services": "التكاملات",
+        "diagrams": "المخططات",
+        "steps": "الخطوات",
+        "journey": "الرحلة",
+        "conflict": "التعارض",
+        "privacy": "الخصوصية",
+        "data": "البيانات",
+        "components": "المكونات",
+        "states": "الحالات",
+        "relations": "العلاقات",
+        "messages": "تسلسل الرسائل",
+        "flows": "تدفق البيانات",
+        "hosts": "النشر",
+        "links": "الشبكة",
+        "actions": "حالات الاستخدام",
+        "pipeline": "مسار التسليم",
+        "offline": "العمل دون اتصال",
+        "preserve": "سلوك نحافظ عليه",
+    }
+    lines = ["# " + a["name"], "", "## ملخص المشروع", ""]
+    for k, v in a.items():
+        if k == "features" and isinstance(v, list):
+            v = [item.get("title") if isinstance(item, dict) else item for item in v]
+        value = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+        if isinstance(v, list) and v:
+            value = "، ".join(
+                " → ".join(map(str, x)) if isinstance(x, list) else str(x) for x in v
+            )
+        lines.append(f"- **{labels.get(k, k)}** — {value}")
+    lines.extend(["", "## مهارات وأدوات مرشحة دون تفعيل", ""])
+    lines.extend(
+        f"- {i['id']} — {i['responsibility']} ({i['reason']})"
+        for i in plan["proposals"]
+    )
+    lines.extend(
+        ["", "## أسئلة مفتوحة", "", *["- " + q for q in plan["questions"].values()]]
+    )
+    lines.extend(["", "## تخصصات تحتاج تغطية", "", ", ".join(plan["gaps"]) or "—"])
+    (out / "plan.json").write_text(dump(plan))
+    if choices["selected"]:
+        target = out / "diagrams"
+        target.mkdir()
+        views = []
+        for key in choices["selected"]:
+            (target / (key + ".mmd")).write_text(draw(key, a) + "\n")
+            view = metadata(key, a)
+            relevant = [
+                f
+                for f in plan.get("phase2", {}).get("findings", [])
+                if key in f["views"]
+            ]
+            if relevant and key not in a.get("reviews", {}):
+                view.update(
+                    risk=relevant[0]["evidence"], improve=relevant[0]["improvement"]
+                )
+            views.append(view)
+        (out / "views.json").write_text(dump(views))
+        error = render(out)
+        if error:
+            plan["render_error"] = error
+        else:
+            plan["gallery"] = str(out / "index.html")
+            lines.extend(["", "[مراجعة المعمارية](index.html)"])
+    (out / "brief.md").write_text("\n".join(lines) + "\n")
+    plan["revision"] = str(out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project", type=Path, default=Path.cwd())
+    parser.add_argument("--input", help="JSON answers file, or - for stdin")
+    parser.add_argument(
+        "--diagrams", help="recommended, all, none or comma-separated IDs"
+    )
+    parser.add_argument("--save", action="store_true")
+    parser.add_argument(
+        "--plan",
+        action="store_true",
+        help="Generate the full phase-two planning package",
+    )
+    parser.add_argument(
+        "--feedback", type=Path, help="Review JSON from the latest generated gallery"
+    )
+    parser.add_argument(
+        "--install", help="Install explicitly selected externally approved skill IDs"
+    )
+    parser.add_argument(
+        "--probe-mcp",
+        help="Start one explicitly authorized local stdio MCP server for a handshake",
+    )
+    parser.add_argument(
+        "--interview",
+        action="store_true",
+        help="Interactive Arabic interview with autosave",
+    )
+    parser.add_argument(
+        "--generate",
+        action="store_true",
+        help="Save answers and create a fresh review revision",
+    )
+    parser.add_argument("--search", help="Look up a named technology in local skills")
+    parser.add_argument(
+        "--online",
+        action="store_true",
+        help="Also query GitHub with the explicit search term",
+    )
+    parser.add_argument(
+        "--evaluate", type=Path, help="Compare controlled results against a baseline"
+    )
+    args = parser.parse_args()
+    root = args.project.resolve(strict=True)
+    home = Path.home()
+    if args.evaluate:
+        print(dump(resolver.evaluate(json.loads(args.evaluate.read_text()))))
+        return
+    if args.online and not args.search:
+        parser.error("--online requires an explicit --search term")
+    if args.search:
+        print(dump(resolver.search(args.search, home, args.online)))
+        return
+    if args.probe_mcp:
+        print(dump(managers.probe(args.probe_mcp, root, home)))
+        return
+    folder = root / ".agentc" / "discovery"
+    state = folder / "answers.json"
+    if any(p.is_symlink() for p in (folder.parent, folder, state)):
+        raise ValueError("Refusing symlinked discovery storage")
+    answers = json.loads(state.read_text()) if state.exists() else {}
+    if args.input:
+        patch = (
+            json.load(sys.stdin)
+            if args.input == "-"
+            else json.loads(Path(args.input).read_text())
+        )
+        if not isinstance(patch, dict):
+            raise ValueError("Expected JSON object")
+        answers.update(patch)
+    if args.diagrams:
+        answers["diagrams"] = args.diagrams
+    if args.interview:
+        import wizard
+
+        def save_round():
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            put(state, dump(answers))
+
+        args.generate = wizard.run(answers, preview, save_round)
+        args.save = True
+    if args.feedback:
+        args.plan = True
+    plan = preview(answers)
+    if args.plan:
+        args.generate = True
+    previous = None
+    notes = []
+    if args.generate or args.install:
+        plan["phase2"] = {
+            "skills": resolver.resolve(plan, root, home),
+            "team": managers.team(plan, answers.get("routing", {})),
+            "mcp": managers.integrations(plan, home),
+        }
+    if args.install:
+        if not state.is_file() or args.generate or args.input or args.interview:
+            raise ValueError("Install separately against the saved brief")
+        names = [x.strip() for x in args.install.split(",")]
+        print(dump({"installed": resolver.install(plan, root, home, names)}))
+        return
+    if args.generate:
+        last = folder / "last-revision"
+        if last.is_file() and not last.is_symlink():
+            candidate = folder / last.read_text().strip()
+            if (
+                candidate.parent == folder
+                and candidate.name.startswith("revision-")
+                and candidate.is_dir()
+                and not candidate.is_symlink()
+            ):
+                previous = candidate
+        if args.feedback:
+            if not previous or not (previous / "review-manifest.json").is_file():
+                raise ValueError("Generate a gallery first")
+            notes = planning.feedback(args.feedback, previous)
+        work = plan["phase2"]
+        work["backlog"] = (
+            planning.schedule(answers)
+            if answers.get("features") or answers.get("goal")
+            else {"features": [], "tasks": []}
+        )
+        work["findings"] = planning.review(plan, work["backlog"])
+    if args.generate or args.save:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if args.generate:
+            generate(folder, plan)
+            out = Path(plan["revision"])
+            planning.save(out, plan, plan["phase2"], previous, notes)
+            put(last, out.name)
+        put(state, dump(answers))
+        put(folder / "latest.json", dump(plan))
+    if args.interview:
+        print(plan.get("gallery") or plan.get("revision") or state)
+        if plan.get("render_error"):
+            print(plan["render_error"])
+    else:
+        print(dump(plan))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (
+        ValueError,
+        OSError,
+        TypeError,
+        AttributeError,
+        KeyError,
+        yaml.YAMLError,
+    ) as exc:
+        sys.exit("AgentC: " + str(exc))

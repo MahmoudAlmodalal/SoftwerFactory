@@ -1,0 +1,238 @@
+"""Generate only requested views from structured interview facts."""
+
+import re
+from itertools import pairwise
+
+from interview import words
+
+VIEWS = {
+    "context": (
+        "سياق النظام",
+        "C4 · Context",
+        "مين بيتعامل مع النظام؟",
+        "users",
+        "هل تظهر الجهات الخارجية؟",
+        "راجع حدود النظام مع صاحب المشروع.",
+    ),
+    "journey": (
+        "رحلة المستخدم",
+        "User flow",
+        "شو خطوات المستخدم؟",
+        "journey",
+        "هل تظهر حالات الفشل؟",
+        "اختبر رحلة غير ناجحة أيضاً.",
+    ),
+    "components": (
+        "المكونات",
+        "Components",
+        "كيف تتواصل المكونات؟",
+        "components",
+        "هل في اعتماد متبادل؟",
+        "راجع مسؤولية كل مكون.",
+    ),
+    "sequence": (
+        "تسلسل الطلبات",
+        "UML · Sequence",
+        "مين يرسل الطلب ولمن؟",
+        "messages",
+        "ماذا لو تكرر الطلب؟",
+        "جرّب إعادة الإرسال.",
+    ),
+    "state": (
+        "الحالات",
+        "UML · State",
+        "ما الانتقالات المسموحة؟",
+        "states",
+        "هل توجد حالة عالقة؟",
+        "اختبر الانتقالات غير الصالحة.",
+    ),
+    "data": (
+        "علاقات البيانات",
+        "ERD",
+        "كيف ترتبط الكيانات؟",
+        "relations",
+        "هل التعددية صحيحة؟",
+        "طابق القيود مع شروط القبول.",
+    ),
+    "trust": (
+        "تدفق البيانات",
+        "DFD",
+        "وين تنتقل البيانات؟",
+        "flows",
+        "هل تعبر بيانات حساسة حدود الثقة؟",
+        "تحقق من الحد الأدنى للبيانات المتبادلة.",
+    ),
+    "deployment": (
+        "النشر",
+        "Deployment",
+        "وين تشتغل الخدمات؟",
+        "hosts",
+        "ماذا لو فشلت الترقية؟",
+        "راجع مسار الاستعادة.",
+    ),
+    "integrations": (
+        "التكاملات",
+        "Integration",
+        "ما الخدمات المتصلة؟",
+        "services",
+        "ماذا لو تعطلت خدمة؟",
+        "حدد السلوك عند انتهاء المهلة.",
+    ),
+    "usecase": (
+        "حالات الاستخدام",
+        "Use cases",
+        "مين يقدر يعمل شو؟",
+        "actions",
+        "هل تظهر صلاحيات كل دور؟",
+        "راجع الأفعال مع كل دور.",
+    ),
+    "network": (
+        "الشبكة",
+        "Network",
+        "كيف تتصل نقاط الشبكة؟",
+        "links",
+        "هل هناك اتصال غير مطلوب؟",
+        "طابق الروابط مع القيود المعتمدة.",
+    ),
+    "pipeline": (
+        "مسار التسليم",
+        "CI/CD",
+        "ما مراحل التحقق والنشر؟",
+        "pipeline",
+        "هل يمكن تخطي التحقق؟",
+        "راجع الموافقات ونقاط الفشل.",
+    ),
+}
+ALIASES = {"components": "edges", "journey": "steps", "state": "transitions"}
+TRIPLES = {"messages", "flows", "hosts", "actions", "links", *ALIASES.values()}
+
+
+def label(s):
+    if not isinstance(s, str):
+        raise TypeError("Expected a text label")
+    result = re.sub(r"[^\w .+/@،؟-]", " ", s, flags=re.UNICODE).strip()
+    if not result or len(result) > 150:
+        raise ValueError("Labels must contain 1–150 readable characters")
+    return result
+
+
+def draw(k, a):
+    field = VIEWS[k][3]
+    alt = ALIASES.get(k)
+    if alt and a.get(alt):
+        field = alt
+    value = a.get(field)
+    if not value:
+        raise ValueError("Missing " + field)
+    if k == "data":
+        lines = ["erDiagram"]
+        if not isinstance(value, list):
+            raise ValueError("Expected relations array")
+        for left, card, right, rel in value:
+            if not all(re.fullmatch("[A-Za-z][A-Za-z0-9_]*", x) for x in [left, right]):
+                raise ValueError("Use ASCII entity identifiers")
+            if card not in {
+                l + "--" + r
+                for l in ("||", "|o", "}o", "}|")
+                for r in ("||", "o|", "o{", "|{")
+            }:
+                raise ValueError("Invalid ER cardinality")
+            lines.append(f'  {left} {card} {right} : "{label(rel)}"')
+        return "\n".join(lines)
+    if field in TRIPLES:
+        if not isinstance(value, list) or any(
+            not isinstance(row, list) or len(row) != 3 for row in value
+        ):
+            raise ValueError("Expected [from, action, to] rows for " + field)
+        edges = [tuple(map(label, row)) for row in value]
+    elif k in ("context", "integrations"):
+        name = label(a["name"])
+        edges = [(label(x), "", name) for x in words(value)]
+        if k == "context":
+            edges.extend((name, "", label(x)) for x in words(a.get("services")))
+    else:
+        nodes = [label(n) for n in words(value)]
+        edges = [(x, "", y) for x, y in pairwise(nodes)]
+    if not edges:
+        raise ValueError("Need more detail for " + field)
+    ids = {}
+    for left, _, right in edges:
+        for node in [left, right]:
+            if node not in ids:
+                ids[node] = "N" + str(len(ids))
+    if k == "sequence":
+        lines = ["sequenceDiagram"] + [
+            f"  participant {i} as {n}" for n, i in ids.items()
+        ]
+        lines.extend(f"  {ids[x]}->>{ids[y]}: {action}" for x, action, y in edges)
+    elif k == "state":
+        lines = ["stateDiagram-v2"] + [f'  state "{n}" as {i}' for n, i in ids.items()]
+        lines.extend(
+            f"  {ids[x]} --> {ids[y]}" + (": " + action if action else "")
+            for x, action, y in edges
+        )
+    else:
+        lines = ["flowchart TB"] + [f'  {i}["{n}"]' for n, i in ids.items()]
+        lines.extend(
+            f"  {ids[x]} -->" + (f'|"{action}"|' if action else "") + " " + ids[y]
+            for x, action, y in edges
+        )
+    return "\n".join(lines)
+
+
+def select(a, signals):
+    suggested = ["context", "journey"]
+    if "database" in signals or a.get("relations"):
+        suggested.append("data")
+    if "api" in signals or a.get("messages"):
+        suggested.append("sequence")
+    if "sensitive" in signals or a.get("flows") or a.get("privacy"):
+        suggested.append("trust")
+    for key in (
+        "components",
+        "state",
+        "integrations",
+        "deployment",
+        "pipeline",
+        "network",
+        "usecase",
+    ):
+        if (
+            a.get(VIEWS[key][3])
+            or a.get(ALIASES.get(key))
+            or (key == "deployment" and a.get("deployment"))
+        ):
+            suggested.append(key)
+    mode = a.get("diagrams")
+    selected = {"all": list(VIEWS), "none": [], "recommended": suggested}.get(
+        str(mode), words(mode)
+    )
+    selected = list(dict.fromkeys(selected))
+    missing = {}
+    for key in selected:
+        if key not in VIEWS:
+            missing[key] = "Unsupported diagram type. Request a custom diagram."
+            continue
+        try:
+            draw(key, a)
+        except (ValueError, KeyError, TypeError) as error:
+            missing[key] = str(error)
+    return {
+        "options": {k: v[0] for k, v in VIEWS.items()},
+        "recommended": suggested,
+        "selected": selected,
+        "missing": missing,
+    }
+
+
+def metadata(key, a):
+    title, kind, q, _, risk, improve = VIEWS[key]
+    review = a.get("reviews", {}).get(key, {})
+    return {
+        "id": key,
+        "title": title,
+        "type": kind,
+        "question": q,
+        "risk": review.get("risk", risk),
+        "improve": review.get("improve", improve),
+    }

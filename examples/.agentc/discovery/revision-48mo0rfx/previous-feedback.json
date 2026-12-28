@@ -1,0 +1,86 @@
+[
+  {
+    "id": "context",
+    "hash": "0a7d6a2956e551e8f75125a6e6d7c2aa699bc3c02ce7b8f51348e7e8ca800cb4",
+    "title": "سياق النظام",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "journey",
+    "hash": "b1f23eea94926dd2b437097c92ca06992d4e8f7e97757bb37bbdd1c4adc4c593",
+    "title": "رحلة المستخدم",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "data",
+    "hash": "563cdbee35c498606b0bb14770263cb89146692aacb8bc7e9d19c506ebe11ccc",
+    "title": "علاقات البيانات",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "sequence",
+    "hash": "7d67742460b38e8673fc5c2839a63042058fa64cb9909988ac1bd4266e3e3aa1",
+    "title": "تسلسل الطلبات",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "trust",
+    "hash": "58f02985e251f14af5a09721d09efe6c2673ae06a054d944efd6d7b2331cf262",
+    "title": "تدفق البيانات",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "components",
+    "hash": "df8ff50085c461b9fc7a26afe5100bf014489867fc5511cae2bd292eca4c4615",
+    "title": "المكونات",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "state",
+    "hash": "4589566b94f175de769b3bc229e66b62e222ceca54f1d1463119d1f766375fad",
+    "title": "الحالات",
+    "status": "طلب تعديل",
+    "note": "أضف مسار إلغاء الحجز وإعادة إتاحة الموعد"
+  },
+  {
+    "id": "integrations",
+    "hash": "8a6d7cef4bb089df3766922fcc996348d1da5f066ffaebdc720ad3caba2e079f",
+    "title": "التكاملات",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "deployment",
+    "hash": "73c5d388f43272e49011b6bf5d7dd4a97a1026e287101c8fc6dfe7120181d5ec",
+    "title": "النشر",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "pipeline",
+    "hash": "bea50b290d3d30376ccc5e67d6d75ec9c2606e6788d8032d6877f6185e41f8bf",
+    "title": "مسار التسليم",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "network",
+    "hash": "f0c507a3e2481f21c49af4eb53c951d64bd35d16da22b096b3cdc32b0cd5d981",
+    "title": "الشبكة",
+    "status": "لم أراجعه",
+    "note": ""
+  },
+  {
+    "id": "usecase",
+    "hash": "5e887d6914ac51fc4278d80909be0321be84a233aafd50d404f3a798db9d46c8",
+    "title": "حالات الاستخدام",
+    "status": "لم أراجعه",
+    "note": ""
+  }
+]

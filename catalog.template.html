@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentC | كتالوج التخصصات</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:4vw;max-width:1240px;color:#123a38;background:#f4f5ef;font:16px/1.65 system-ui}
+h1{font-size:clamp(30px,5vw,54px);margin:0}a{color:#086554}nav{display:flex;flex-wrap:wrap;gap:8px;padding:20px 0;align-items:center}
+button,input,select{border:1px solid #b9cfc3;border-radius:8px;padding:9px;background:white;color:inherit;font:inherit;max-width:100%}button{background:#143d39;color:white;cursor:pointer}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:15px}
+article{min-width:0;padding:18px;background:white;border:1px solid #d2ddd5;border-radius:14px;overflow-wrap:anywhere}
+small,summary{color:#576860}summary{cursor:pointer}h2{font-size:19px;margin:12px 0 2px}b{color:#9e4c23}code{font-size:14px}p{margin:8px 0 14px}header{border-bottom:1px solid #bed1c5;padding-bottom:16px}
+</style>
+<header><strong>AgentC　/　دليل التقييم</strong><h1>كتالوج التخصصات</h1>
+<p>ابحث عن مسؤولية أو أداة أو دور. الاختبارات المعروضة مقترحة. وجود مهارة محلياً لا يثبت مطابقتها للمصدر أو اجتيازها للفحص.</p>
+<a href="catalog.yaml">سجل YAML</a>　<a href="docs/catalog-report.md">تقرير الفجوات والبدائل</a>　<a href="factory-research.html">بحث المستودعات</a></header>
+<nav><input type="search" aria-label="بحث" placeholder="ابحث عن أداة أو مسؤولية"><select aria-label="القسم"><option value="">كل التخصصات</option></select><select aria-label="الحالة"><option value="">كل الحالات</option></select><select aria-label="النوع"><option value="">كل الأنواع</option></select><label><input type="checkbox"> محلي فقط</label><button>مسح الفلاتر</button><strong aria-live="polite"></strong></nav><main></main>
+<script>
+const data=__DATA__;
+const statuses={discovered:'مكتشف',candidate:'مرشح',verified:'مفحوص',approved:'معتمد',alternative:'بديل',rejected:'مرفوض',missing:'ناقص'};
+const [q,local]=document.querySelectorAll('input'),filters=[...document.querySelectorAll('select')],keys=['category','status','kind'];
+filters.forEach((el,i)=>{for(const key of [...new Set(data.map(d=>d[keys[i]]))].sort())el.add(new Option(statuses[key]||key,key))});
+function render(){
+ const list=data.filter(d=>(!local.checked||d.local)&&filters.every((el,i)=>!el.value||d[keys[i]]===el.value)&&Object.values(d).join(' ').toLowerCase().includes(q.value.trim().toLowerCase()));
+ document.querySelector('nav strong').textContent=list.length+' / '+data.length;
+ const main=document.querySelector('main');main.replaceChildren();
+ function add(parent,tag,str){const el=document.createElement(tag);el.textContent=str;parent.append(el);return el}
+ for(const d of list){
+ const card=add(main,'article','');
+ add(card,'b',statuses[d.status]+(d.local?' · محلي':''));
+ add(card,'small','　'+d.category+' / '+d.kind);
+ add(card,'h2',d.responsibility);
+ add(card,'code',d.id).dir='ltr';
+ add(card,'p',d.role).dir='ltr';
+ const more=add(card,'details','');add(more,'summary','الاختبار المقترح والمصدر');
+ add(more,'p',d.proposed_test);
+ if(d.source){const a=add(more,'a',d.source.slice(19));a.href=d.source;a.dir='ltr';a.target='_blank';a.rel='noopener'}
+ else add(more,'span',d.local?'مصدر محلي فقط':'لم يُحدّد مصدر مناسب');
+ add(more,'p','ترخيص المستودع المعلن — '+(d.repository_license||'غير محدد'));
+ add(more,'p','ترخيص المكوّن — '+(d.license||'قيد التحقق'));
+ }
+ if(!list.length)main.textContent='لا توجد نتائج. جرّب إزالة أحد الفلاتر.';
+}
+document.querySelector('nav').oninput=render;
+document.querySelector('button').onclick=()=>{q.value='';local.checked=false;filters.forEach(el=>el.value='');render()};
+render();
+</script></html>

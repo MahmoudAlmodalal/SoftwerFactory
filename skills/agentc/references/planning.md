@@ -1,0 +1,12 @@
+# Phase two
+
+Use the normal project and input options. See [the sample patch](../../../examples/clinic-roadmap.json).
+
+- features accepts a title, list of titles or list of objects with id, title, epic, acceptance and depends (IDs). Use distinct short ASCII IDs. Do not infer business priorities from dependency order. Stages group features that have no outstanding dependencies in earlier waves. Check actual write conflicts separately.
+- routing accepts allowed (ordered subset of codex, claude, gemini, opencode), assign (role to allowed detected tool) and tokens (positive integer proposed cap). Example: {"allowed":["codex","claude"],"assign":{"Developer":"claude"},"tokens":30000}. Discovery checks executables, not credentials or quota. No model invocation happens here.
+- Include failure for integrations and rollback for deployments. Inspect the review for gaps. Missing data must remain explicit. Never invent a recovery plan as an established fact.
+- `--plan` or `--generate` creates a revision with PRD, roadmap, tasks, team, findings and optional gallery. Use explicit `--diagrams none` for a text-only request. Each request creates a separate snapshot. Read phase2.json for machine-readable routing, checks and hashes.
+- `--feedback exported.json --input changes.json` checks the latest gallery revision and Mermaid hashes, records feedback and regenerates with the supplied changes. The program does not treat comments as instructions, approvals or patches.
+- `--search TERM` checks local skill names. Only use `--online` for an authorized non-sensitive public term. Results are research leads. `--evaluate results.json` ranks supplied comparable trials, never approving the winner.
+- Only after an explicit request to install named skills and independent attestation, run `--install id1,id2` against saved answers. No downloads or implicit changes to global tools. Missing approvals are blockers for installation only.
+- `--probe-mcp NAME` starts a local stdio server from the user's configuration. Require prior authorization for that command and its possible external effects. It initializes and lists tools only. Report missing configuration and leave remote credentials outside the project.

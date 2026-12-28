@@ -1,0 +1,27 @@
+{
+  "responsibility": "illustrative only",
+  "model": "synthetic-fixture",
+  "tokens_per_case": 5000,
+  "variants": {
+    "baseline": {
+      "case1": {
+        "tokens": 1000,
+        "passed": true
+      },
+      "case2": {
+        "tokens": 1200,
+        "passed": false
+      }
+    },
+    "example": {
+      "case1": {
+        "tokens": 900,
+        "passed": true
+      },
+      "case2": {
+        "tokens": 1400,
+        "passed": true
+      }
+    }
+  }
+}

@@ -1,0 +1,292 @@
+{
+  "questions": {},
+  "signals": [
+    "backend",
+    "booking",
+    "database",
+    "sensitive",
+    "web"
+  ],
+  "proposals": [
+    {
+      "id": "grilling",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Interviewer",
+      "responsibility": "مقابلة المتطلبات",
+      "reason": "discovery"
+    },
+    {
+      "id": "to-spec",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Product manager",
+      "responsibility": "صياغة المواصفات",
+      "reason": "product"
+    },
+    {
+      "id": "codebase-design",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Architect",
+      "responsibility": "تصميم حدود الوحدات",
+      "reason": "architecture"
+    },
+    {
+      "id": "ui-ux-pro-max",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Designer",
+      "responsibility": "تصميم الواجهات",
+      "reason": "design"
+    },
+    {
+      "id": "react-best-practices",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Frontend engineer",
+      "responsibility": "تطوير React",
+      "reason": "react"
+    },
+    {
+      "id": "django-package-per-layer",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Backend engineer",
+      "responsibility": "تنظيم وحدات Django",
+      "reason": "django"
+    },
+    {
+      "id": "supabase-postgres-best-practices",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Database engineer",
+      "responsibility": "تحسين PostgreSQL",
+      "reason": "postgresql"
+    },
+    {
+      "id": "tdd",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Test engineer",
+      "responsibility": "تطوير بالاختبارات",
+      "reason": "testing"
+    },
+    {
+      "id": "security-audit-skill",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Security reviewer",
+      "responsibility": "المراجعة الأمنية الدفاعية",
+      "reason": "security"
+    },
+    {
+      "id": "domain-modeling",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Technical writer",
+      "responsibility": "توثيق مصطلحات المجال",
+      "reason": "documentation"
+    },
+    {
+      "id": "web-design-guidelines",
+      "kind": "skill",
+      "status": "candidate",
+      "role": "Accessibility reviewer",
+      "responsibility": "مراجعة الوصول للويب",
+      "reason": "accessibility"
+    },
+    {
+      "id": "playwright-mcp",
+      "kind": "MCP",
+      "status": "candidate",
+      "role": "QA engineer",
+      "responsibility": "استكشاف واجهة الويب",
+      "reason": "testing"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "design",
+      "kind": "skill",
+      "status": "alternative",
+      "role": "Designer",
+      "responsibility": "تصميم الواجهات",
+      "reason": "design"
+    },
+    {
+      "id": "review-security",
+      "kind": "skill",
+      "status": "alternative",
+      "role": "Security reviewer",
+      "responsibility": "المراجعة الأمنية الدفاعية",
+      "reason": "security"
+    },
+    {
+      "id": "grill-me",
+      "kind": "skill",
+      "status": "alternative",
+      "role": "Interviewer",
+      "responsibility": "مقابلة المتطلبات",
+      "reason": "discovery"
+    }
+  ],
+  "gaps": [],
+  "activated": [],
+  "diagrams": {
+    "options": {
+      "context": "سياق النظام",
+      "journey": "رحلة المستخدم",
+      "components": "المكونات",
+      "sequence": "تسلسل الطلبات",
+      "state": "الحالات",
+      "data": "علاقات البيانات",
+      "trust": "تدفق البيانات",
+      "deployment": "النشر",
+      "integrations": "التكاملات",
+      "usecase": "حالات الاستخدام",
+      "network": "الشبكة",
+      "pipeline": "مسار التسليم"
+    },
+    "recommended": [
+      "context",
+      "journey",
+      "data",
+      "sequence",
+      "trust",
+      "components",
+      "state",
+      "integrations",
+      "deployment",
+      "pipeline",
+      "network",
+      "usecase"
+    ],
+    "selected": [
+      "context",
+      "journey",
+      "components",
+      "sequence",
+      "state",
+      "data",
+      "trust",
+      "deployment",
+      "integrations",
+      "usecase",
+      "network",
+      "pipeline"
+    ],
+    "missing": {}
+  },
+  "answers": {
+    "mode": "new",
+    "name": "مواعيد",
+    "goal": "حجز موعد عيادة",
+    "users": [
+      "المريض",
+      "موظف الاستقبال"
+    ],
+    "platforms": "ويب",
+    "stack": "Django, React, PostgreSQL",
+    "languages": "العربية",
+    "constraints": "بيانات تجريبية فقط",
+    "acceptance": "طلبان متزامنان ينتجان حجزاً واحداً فقط",
+    "conflict": "أول طلب ناجح",
+    "privacy": "كل مريض يرى حجوزاته فقط",
+    "data": "المواعيد والحجوزات",
+    "components": [
+      "React",
+      "Django",
+      "PostgreSQL"
+    ],
+    "services": [
+      "رسائل التذكير"
+    ],
+    "journey": [
+      "اختيار الطبيب",
+      "تحديد الموعد",
+      "تأكيد الحجز"
+    ],
+    "states": [
+      "متاح",
+      "محجوز",
+      "مكتمل"
+    ],
+    "relations": [
+      [
+        "Patient",
+        "||--o{",
+        "Booking",
+        "books"
+      ],
+      [
+        "Slot",
+        "||--o|",
+        "Booking",
+        "assigned"
+      ]
+    ],
+    "messages": [
+      [
+        "المريض",
+        "طلب حجز",
+        "الموقع"
+      ],
+      [
+        "الموقع",
+        "حفظ الحجز",
+        "الخدمة"
+      ],
+      [
+        "الخدمة",
+        "تأكيد",
+        "المريض"
+      ]
+    ],
+    "flows": [
+      [
+        "المريض",
+        "رقم الموعد",
+        "الخدمة"
+      ],
+      [
+        "الخدمة",
+        "سجل الحجز",
+        "قاعدة البيانات"
+      ]
+    ],
+    "hosts": [
+      [
+        "Browser",
+        "HTTPS",
+        "Web"
+      ],
+      [
+        "Web",
+        "SQL",
+        "Database"
+      ]
+    ],
+    "actions": [
+      [
+        "المريض",
+        "يطلب",
+        "حجز موعد"
+      ]
+    ],
+    "links": [
+      [
+        "Web",
+        "HTTPS",
+        "API"
+      ]
+    ],
+    "pipeline": [
+      "Test",
+      "Staging",
+      "Approval",
+      "Release"
+    ],
+    "diagrams": "all"
+  }
+}
