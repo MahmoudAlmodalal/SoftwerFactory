@@ -166,45 +166,41 @@ class Monitor:
         """Pin a real tracker before I/O so an interrupted call cannot retarget a ticket."""
         from tracker import Tracker
 
-        concrete = isinstance(tracker, Tracker)
-        if concrete:
-            grant = self.tracker_scope(tracker)
-            with self._transaction() as (tickets, *_):
-                if not self.policy.request(self.actor, *grant)["allowed"]:
-                    raise PermissionError("Incident export not approved")
-                ticket = tickets[number]
-                if ticket.get("destination", grant[2]) != grant[2]:
-                    raise PermissionError("Incident destination changed")
-                if ticket.get("fix") and not ticket.get("verified"):
-                    raise PermissionError("Cannot export an unverified local repair")
-                ticket["destination"] = grant[2]
+        if not isinstance(tracker, Tracker):
+            raise PermissionError("Use the approved project tracker")
+        grant = self.tracker_scope(tracker)
+        with self._transaction() as (tickets, *_):
+            if not self.policy.request(self.actor, *grant)["allowed"]:
+                raise PermissionError("Incident export not approved")
+            ticket = tickets[number]
+            if ticket.get("destination", grant[2]) != grant[2]:
+                raise PermissionError("Incident destination changed")
+            if ticket.get("fix") and not ticket.get("verified"):
+                raise PermissionError("Cannot export an unverified local repair")
+            ticket["destination"] = grant[2]
         with self._transaction() as (tickets, *_):
             ticket = tickets[number]
             task = ticket["task"]
-            if concrete:
-                if (not self.policy.request(self.actor, *grant)["allowed"]
-                        or self.tracker_scope(tracker) != grant):
-                    raise PermissionError("Incident export revoked")
-                prior = tracker._load(task)
-                if ("pending" in prior or "conflict" in prior
-                        or ("issue" in ticket and prior.get("issue") != ticket["issue"])):
-                    raise ValueError("Reconcile incident binding first")
-            elif "destination" in ticket:
-                raise PermissionError("Use the approved project tracker")
+            if (not self.policy.request(self.actor, *grant)["allowed"]
+                    or self.tracker_scope(tracker) != grant):
+                raise PermissionError("Incident export revoked")
+            prior = tracker._load(task)
+            if ("pending" in prior or "conflict" in prior
+                    or ("issue" in ticket and prior.get("issue") != ticket["issue"])):
+                raise ValueError("Reconcile incident binding first")
             record = tracker.sync(task, "Maintenance: " + ticket["signal"])
             if (not _positive(record.get("issue")) or "conflict" in record
                     or ticket.get("issue", record["issue"]) != record["issue"]):
                 raise ValueError("Incident binding changed")
             ticket["issue"] = record["issue"]
             if ticket["state"] == "closed":
-                if concrete:
-                    change = record.get("production", record)
-                    if (not ticket.get("verified") or not record.get("merged")
-                            or change.get("pr") != ticket.get("pull_request")):
-                        raise PermissionError("Missing matching repair merge")
+                change = record.get("production", record)
+                if (not ticket.get("verified") or not record.get("merged")
+                        or change.get("pr") != ticket.get("pull_request")):
+                    raise PermissionError("Missing matching repair merge")
                 if record["state"] != "closed":
                     self._authorize()
-                    if concrete and not self.policy.request(self.actor, *grant)["allowed"]:
+                    if not self.policy.request(self.actor, *grant)["allowed"]:
                         raise PermissionError("Incident export revoked")
                     tracker.finish(task)
             elif record["state"] != "open":
