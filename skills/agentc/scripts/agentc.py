@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,12 @@ FIELDS = (
         "pipeline",
         "rollback",
         "routing",
+        "conversation_language",
+        "experience",
+        "budget",
+        "research",
+        "autonomy",
+        "deferred",
     }
 )
 
@@ -72,6 +79,7 @@ def preview(a):
     plan = analyze(a, entries)
     plan["diagrams"] = select(a, plan["signals"])
     plan["answers"] = a
+    plan["stack"] = a.get("stack", {})
     return plan
 
 
@@ -196,6 +204,9 @@ def main():
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--input", help="JSON answers file, or - for stdin")
     parser.add_argument(
+        "--request", help="Route a project request in Arabic or English"
+    )
+    parser.add_argument(
         "--diagrams", help="recommended, all, none or comma-separated IDs"
     )
     parser.add_argument("--save", action="store_true")
@@ -252,6 +263,30 @@ def main():
     if any(p.is_symlink() for p in (folder.parent, folder, state)):
         raise ValueError("Refusing symlinked discovery storage")
     answers = json.loads(state.read_text()) if state.exists() else {}
+    existing = any(
+        p.name not in {".git", ".agentc", ".agents", ".claude"} for p in root.iterdir()
+    )
+    menu = (["resume"] if answers else []) + (
+        ["existing", "feature", "repair", "review", "migrate"] if existing else ["new"]
+    )
+    if args.request:
+        intent = next(
+            (
+                mode
+                for mode, pattern in [
+                    ("resume", "استكمل|كمل|resume|continue"),
+                    ("repair", "أصلح|اصلح|مشكلة|fix|repair"),
+                    ("review", "راجع|مراجعة|review"),
+                    ("migrate", "ترحيل|migrat"),
+                    ("feature", "أضف|اضف|إضافة|add feature"),
+                    ("existing", "استلم|قائم|adopt|existing"),
+                ]
+                if re.search(pattern, args.request, re.IGNORECASE)
+            ),
+            "existing" if existing else "new",
+        )
+        if intent != "resume":
+            answers.update(mode=intent, goal=args.request)
     if args.input:
         patch = (
             json.load(sys.stdin)
@@ -275,6 +310,7 @@ def main():
     if args.feedback:
         args.plan = True
     plan = preview(answers)
+    plan["menu"] = menu
     if args.plan:
         args.generate = True
     previous = None
