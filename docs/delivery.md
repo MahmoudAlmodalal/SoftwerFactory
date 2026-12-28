@@ -21,7 +21,7 @@ Use the coordinator with a configured project `Policy` and authenticated owner. 
 
 ## Maintenance
 
-Create a separate `monitoring.Monitor(policy, owner, target.live, ("availability",), 60)` per project and grant `policy.approve(owner, *monitor.scope)`. Signals are limited to availability and latency. Retention is in seconds from the first incident. Expired tickets are removed on access. The in-memory tracker disappears on process exit. Revocation via `policy.revoke(owner, *monitor.scope)` stops ingestion. Event details are discarded and repeats update a count.
+Create a separate `monitoring.Monitor(policy, owner, target.live, ("availability",), 60)` per project and grant `policy.approve(owner, *monitor.scope)`. Signals are limited to availability and latency. Retention is in seconds from the first incident. Expired tickets are removed on access. The SQLite store in the coordinator vault survives restart. Schedule monitor.purge() to erase expired tickets even after revocation. Revocation via `policy.revoke(owner, *monitor.scope)` stops ingestion. Event details are discarded and repeats update a count.
 
 Route fixes through ordinary tracker review and release approval. Call `monitor.repair(ticket, diagnosis, pull_request, digest)` with the coordinator-verified repair PR number and the new healthy release digest. The digest links to the approved package and its gate results. The monitor trusts the supplied PR association. Only a fresh healthy observation of the same signal on that release closes the ticket.
 
@@ -33,5 +33,6 @@ For a disposable target, call `delivery.stage(repository, version, quality, reco
 
 The coordinator's callback tests the staged bytes in an isolated target and returns `{"release": delivery.digest(package), "checks": ...}` with all five staging outcomes. Only proceed on a successful return from stage. Inspect NOTES.md locally, grant the exact digest and pass `repository=` to request_release. Its trusted read_version callback must have local Git objects available for both reviewed candidate and merged commit. A source mismatch stops deployment. Test interruption and rollback as above. This scope excludes real production and backend migrations beyond the SQLite rehearsal.
 
+Use `monitor.sync(ticket, tracker)` only with an authorized project tracker. Each incident keeps one durable task ID. Repeated events update its local count. Only a generic signal title and opaque marker go to GitHub. Remote issue retention requires separate review. For linked incidents, supply `verify(task, issue, pull_request, release)` to repair. The coordinator must check the approved deployment receipt and the merged repair with independent gates and return True. A fresh healthy observation enables the next sync to finish the tracked task. Unlinked tickets remain a local simulation.
 
 If the gate policy ID is a human-readable version (for example v1), pass the original ID via `policy=` to request_release. Its hash must match the release, and the tracker checks both policy and acceptance against the trusted candidate statuses. Digest IDs can be carried directly.

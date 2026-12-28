@@ -104,3 +104,37 @@ class MonitoringTest(unittest.TestCase):
             options.trial("policy", 3, lambda size: [True])
         options.revert()
         self.assertEqual(options.batch, 1)
+
+    def test_restart_sync_repair_and_revocation(self):
+        from unittest.mock import Mock
+        m = self.monitor
+        m.policy.approve("owner", *m.scope)
+        number = self.report(m)
+        tracker = Mock()
+        tracker.sync.return_value = {"issue": 24, "state": "open"}
+        self.assertEqual(m.sync(number, tracker), 24)
+        restarted = monitoring.Monitor(
+            m.policy, "owner", m.live, m.signals, m.retention, m.clock
+        )
+        self.assertEqual(self.report(restarted), number)
+        ticket = restarted.tickets()[0]
+        self.assertEqual(ticket["count"], 2)
+        self.assertNotIn(b"CUSTOMER", m.path.read_bytes())
+        self.live = "c" * 64
+        with self.assertRaises(PermissionError):
+            restarted.repair(number, "regression", 25, self.live)
+        verify = Mock(return_value=True)
+        restarted.repair(number, "regression", 25, self.live, verify=verify)
+        verify.assert_called_once_with(ticket["task"], 24, 25, self.live)
+        m.sync(number, tracker)
+        tracker.finish.assert_not_called()
+        self.report(m, "healthy")
+        m.sync(number, tracker)
+        tracker.finish.assert_called_once_with(ticket["task"])
+        m.policy.revoke("owner", *m.scope)
+        with self.assertRaises(PermissionError):
+            restarted.tickets()
+        self.now = 61
+        m.purge()
+        m.policy.approve("owner", *m.scope)
+        self.assertEqual(m.tickets(), [])

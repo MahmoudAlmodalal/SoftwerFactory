@@ -3,7 +3,10 @@
 import re
 import time
 from collections import Counter
-from copy import deepcopy
+from contextlib import closing, contextmanager
+import json
+import sqlite3
+import uuid
 
 DEFECTS = {"regression", "configuration", "dependency"}
 CHECKS = {"code", "tests", "security", "acceptance", "product", "monitoring"}
@@ -16,7 +19,7 @@ def _positive(n):
 class Monitor:
     """live() is a trusted reader of this project's healthy deployment receipt."""
 
-    def __init__(self, policy, actor, live, signals, retention, clock=time.monotonic):
+    def __init__(self, policy, actor, live, signals, retention, clock=time.time):
         signals = frozenset(signals)
         if (
             not signals
@@ -26,86 +29,123 @@ class Monitor:
             raise ValueError("Invalid monitoring scope")
         self.policy, self.actor, self.live = policy, actor, live
         self.clock, self.retention, self.signals = clock, retention, signals
-        self._tickets = {}
-        self._next = 1
+        self.path = policy.vault / "incidents.db"
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS incidents(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, expires REAL, body TEXT)""")
 
     @property
     def scope(self):
         return "monitor", ",".join(sorted(self.signals)), str(self.retention)
 
-    def _expire(self):
-        now = self.clock()
-        self._tickets = {k: v for k, v in self._tickets.items() if v["expires"] > now}
-        return now
-
-    def tickets(self):
-        self._expire()
-        return deepcopy(list(self._tickets.values()))
-
-    def observe(self, signal, release, status, details):
-        # Drop all free-form payloads before constructing evidence.
-        now = self._expire()
+    def _authorize(self):
         if not self.policy.request(self.actor, *self.scope)["allowed"]:
             raise PermissionError("Monitoring disabled")
-        if (
-            signal not in self.signals
-            or status not in ("failed", "healthy")
-            or not re.fullmatch("[0-9a-f]{64}", release)
-            or release != self.live()
-        ):
-            raise ValueError("Unexpected observation")
-        for ticket in self._tickets.values():
-            if (
-                ticket["signal"] == signal
-                and ticket["state"] == "verifying"
-                and ticket["fix"] == release
-            ):
-                ticket.update(
-                    state="closed" if status == "healthy" else "open", observed=status
-                )
-                if status == "failed":
-                    ticket["count"] += 1
-                return ticket["id"]
-        if status == "healthy":
-            return None
-        for ticket in self._tickets.values():
-            if (
-                ticket["signal"] == signal
-                and ticket["state"] == "open"
-                and release in (ticket["release"], ticket.get("fix"))
-            ):
-                ticket["count"] += 1
-                return ticket["id"]
-        number = self._next
-        self._next += 1
-        self._tickets[number] = {
-            "id": number,
-            "release": release,
-            "signal": signal,
-            "count": 1,
-            "state": "open",
-            "expires": now + self.retention,
-        }
-        return number
 
-    def repair(self, number, diagnosis, pull_request, release):
-        self._expire()
-        ticket = self._tickets[number]
-        if (
-            ticket["state"] != "open"
-            or diagnosis not in DEFECTS
-            or not _positive(pull_request)
-            or not re.fullmatch("[0-9a-f]{64}", release)
-            or release in (ticket["release"], ticket.get("fix"))
-            or release != self.live()
-        ):
-            raise ValueError("Expected a newly deployed repair")
-        ticket.update(
-            diagnosis=diagnosis,
-            pull_request=pull_request,
-            fix=release,
-            state="verifying",
-        )
+    @contextmanager
+    def _transaction(self):
+        now = self.clock()
+        scope = json.dumps([self.actor, *self.scope])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM incidents WHERE expires <= ?", (now,))
+            self._authorize()
+            tickets = {
+                key: json.loads(body)
+                for key, body in db.execute(
+                    "SELECT id,body FROM incidents WHERE scope=? ORDER BY id", (scope,)
+                )
+            }
+
+            def insert():
+                expires = now + self.retention
+                number = db.execute(
+                    "INSERT INTO incidents(scope,expires) VALUES(?,?)", (scope, expires)
+                ).lastrowid
+                ticket = {"id": number, "expires": expires, "task": "I" + uuid.uuid4().hex}
+                tickets[number] = ticket
+                return ticket
+
+            yield tickets, insert
+            db.executemany(
+                "UPDATE incidents SET body=? WHERE id=?",
+                [(json.dumps(ticket), key) for key, ticket in tickets.items()],
+            )
+
+    def purge(self):
+        """Schedule even after collection is revoked."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("DELETE FROM incidents WHERE expires <= ?", (self.clock(),))
+
+    def tickets(self):
+        with self._transaction() as (tickets, _):
+            return list(tickets.values())
+
+    def observe(self, signal, release, status, details):
+        # Free-form details never enter the incident store.
+        with self._transaction() as (tickets, insert):
+            if (
+                signal not in self.signals
+                or status not in ("failed", "healthy")
+                or not re.fullmatch("[0-9a-f]{64}", release)
+                or release != self.live()
+            ):
+                raise ValueError("Unexpected observation")
+            for ticket in tickets.values():
+                if (ticket["signal"] == signal and ticket["state"] == "verifying"
+                        and ticket["fix"] == release):
+                    ticket.update(
+                        state="closed" if status == "healthy" else "open", observed=status
+                    )
+                    if status == "failed":
+                        ticket["count"] += 1
+                    return ticket["id"]
+            if status == "healthy":
+                return None
+            for ticket in tickets.values():
+                if (ticket["signal"] == signal and ticket["state"] == "open"
+                        and release in (ticket["release"], ticket.get("fix"))):
+                    ticket["count"] += 1
+                    return ticket["id"]
+            ticket = insert()
+            ticket.update(release=release, signal=signal, count=1, state="open")
+            return ticket["id"]
+
+    def sync(self, number, tracker):
+        """Use an explicitly authorized project tracker. Retry with the same marker."""
+        with self._transaction() as (tickets, _):
+            ticket = tickets[number]
+            task = ticket["task"]
+            record = tracker.sync(task, "Maintenance: " + ticket["signal"])
+            if ticket.get("issue", record["issue"]) != record["issue"]:
+                raise ValueError("Incident binding changed")
+            ticket["issue"] = record["issue"]
+            if ticket["state"] == "closed" and record["state"] != "closed":
+                tracker.finish(task)
+            return record["issue"]
+
+    def repair(self, number, diagnosis, pull_request, release, *, verify=None):
+        with self._transaction() as (tickets, _):
+            ticket = tickets[number]
+            if (
+                ticket["state"] != "open"
+                or diagnosis not in DEFECTS
+                or not _positive(pull_request)
+                or not re.fullmatch("[0-9a-f]{64}", release)
+                or release in (ticket["release"], ticket.get("fix"))
+                or release != self.live()
+            ):
+                raise ValueError("Expected a newly deployed repair")
+            if "issue" in ticket and (
+                not verify or verify(ticket["task"], ticket["issue"], pull_request, release)
+                is not True
+            ):
+                raise PermissionError("Confirm reviewed PR, gates and deployment receipt")
+            ticket.update(
+                diagnosis=diagnosis, pull_request=pull_request, fix=release, state="verifying"
+            )
 
 
 def report(rows):
