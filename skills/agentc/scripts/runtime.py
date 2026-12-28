@@ -1,4 +1,4 @@
-"""Local, pre-approved Python fixtures in disposable credential-free Git worktrees."""
+"""Dispatch approved fixtures or subscription proposals in disposable worktrees."""
 
 import argparse
 import fcntl
@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import isolation
+import resolver
+import subscription
 from policy import Policy
 from design_gate import DecisionStore
 
@@ -43,6 +45,26 @@ def save(path, value):
 
 def positive(n):
     return type(n) is int and n > 0
+
+
+def from_backlog(backlog, *, plan_id, budget, parallel, attempts, views=None):
+    """Project the planning graph onto build jobs. Review gates stay external."""
+    features = {f["id"]: f for f in backlog["features"]}
+    tasks = []
+    for row in backlog["tasks"]:
+        if row["role"] != "Developer":
+            continue
+        if row.get("blockers") or not row.get("acceptance"):
+            raise ValueError("Resolve planning blockers before dispatch")
+        deps = features[row["feature"]]["depends"]
+        tasks.append(dict(
+            row, scope=row["allowed_paths"], paths=row["allowed_paths"],
+            views=row.get("views") or views, budget=row["token_ceiling"],
+            depends=[dep + "-build" for dep in deps], attempts=attempts[row["id"]],
+        ))
+    plan = dict(id=plan_id, tasks=tasks, budget=budget, parallel=parallel)
+    validate(plan)
+    return plan
 
 
 def validate(plan):
@@ -79,15 +101,25 @@ def validate(plan):
         for i, a in enumerate(t["attempts"]):
             if (
                 not positive(a["cost"])
+                or type(a.get("review_cost", 0)) is not int
+                or a.get("review_cost", 0) < 0
                 or not positive(a.get("timeout", 10))
                 or a.get("timeout", 10) > 300
             ):
                 raise ValueError("Invalid attempt limits")
-            if not all(
-                isinstance(a[k], str) and a[k].strip() for k in ("worker", "code")
-            ) or (i and (not a.get("alternative") or a["code"] in seen)):
+            host = a["worker"]
+            proposal = host in subscription.COMMANDS
+            code = a.get("code")
+            if not isinstance(host, str) or not host.strip():
+                raise ValueError("Expected worker")
+            if proposal:
+                if code is not None or t["paths"] != t["allowed_paths"]:
+                    raise ValueError("Subscription hosts only propose scoped diffs")
+            elif not isinstance(code, str) or not code.strip():
+                raise ValueError("Expected a fixture command")
+            if i and (not a.get("alternative") or (not proposal and code in seen)):
                 raise ValueError("Supply distinct approved alternatives")
-            seen.add(a["code"])
+            seen.add(code)
     done = set()
     while len(done) < len(tasks):
         batch = {
@@ -99,7 +131,57 @@ def validate(plan):
     return tasks
 
 
-def execute(gate, project, head, task, attempt, base, control):
+def ancestors(tasks, rows, key):
+    """Topological application order, counting shared dependencies only once."""
+    ordered = {}
+
+    def collect(node):
+        for dep in tasks[node].get("depends", []):
+            if dep not in ordered:
+                collect(dep)
+                ordered[dep] = rows[dep]["history"][-1]
+
+    collect(key)
+    return list(ordered.values())
+
+
+class ActiveSkills:
+    """Operator-owned source of fresh, approved project skill instructions."""
+
+    def __init__(self, plan, home):
+        self.plan = plan
+        self.home = Path(home)
+
+    def read(self, project, task):
+        pins = resolver.check_task(self.plan, project, self.home, task)
+        result = {}
+        for name, expected in pins.items():
+            path = project / ".agents/skills" / name
+            resolver.check_path(project, path)
+            actual, files = resolver.snapshot(path)
+            if actual != expected:
+                raise PermissionError("Stale skill")
+            result[name] = files["SKILL.md"].decode()
+        return result
+
+
+def propose(task, attempt, work, runner, active_skills, project):
+    if runner is None:
+        raise PermissionError("A trusted subscription runner is required")
+    if task["skills"] and not isinstance(active_skills, ActiveSkills):
+        raise PermissionError("Verified project skills required")
+    instructions = active_skills.read(project, task) if task["skills"] else {}
+    context = {path: (work / path).read_text() for path in task["paths"]}
+    contract = dict(task, tool=attempt["worker"], token_ceiling=attempt["cost"],
+                    tokens_used=0)
+    if isinstance(contract["acceptance"], list):
+        contract["acceptance"] = json.dumps(contract["acceptance"], ensure_ascii=False)
+    return subscription.execute(contract, context, instructions,
+                                project_remaining=attempt["cost"], runner=runner)
+
+
+def execute(gate, project, head, task, attempt, base, control, dependencies,
+            runner, active_skills):
     branch = "agentc/" + base.name
     try:
         with tempfile.TemporaryDirectory(dir=base.parent, prefix="work-") as tmp:
@@ -119,21 +201,46 @@ def execute(gate, project, head, task, attempt, base, control):
             )
 
             def tree(*args):
-                return git(root, "--git-dir=repo", "--work-tree=tree", *args)
+                return git(work, "--git-dir=../repo", "--work-tree=.", *args)
 
             tree("checkout", "-b", branch, head)
-            if any(p.is_symlink() for p in work.rglob("*")):
-                raise ValueError("Unsupported symlink")
+            for receipt in dependencies:
+                patch = Path(receipt["patch"])
+                if digest(patch.read_bytes()) != receipt["sha256"]:
+                    raise ValueError("Stale input")
+                if patch.stat().st_size:
+                    try:
+                        tree("apply", "--index", str(patch))
+                    except subprocess.CalledProcessError as exc:
+                        raise ValueError("Conflicting inputs") from exc
+            baseline = tree("write-tree").decode().strip()
+            # Exclude the factory's two known host links from the worker.
+            aliases = {}
+            for path in work.rglob("*"):
+                if path.is_symlink():
+                    relative = path.relative_to(work).as_posix()
+                    if relative not in (".agents/skills/agentc", ".claude/skills/agentc") or str(path.readlink()) != "../../skills/agentc":
+                        raise ValueError("Unsupported symlink")
+                    aliases[path] = path.readlink()
+                    path.unlink()
             (work / ".agentc-data").mkdir()
-            result = isolation.run(
-                work,
-                ["/usr/bin/python3", "-I", "-S", "-c", attempt["code"]],
-                attempt.get("timeout", 10),
-                stop=control.exists,
-            )
+            if attempt["worker"] in subscription.COMMANDS:
+                proposal = propose(task, attempt, work, runner, active_skills, project)
+                result = {"status": proposal["status"], "tokens": proposal["tokens"]}
+                if proposal["status"] == "review":
+                    proposal_path = root / "proposal.diff"
+                    proposal_path.write_text(proposal["patch"])
+                    tree("apply", str(proposal_path))
+            else:
+                result = isolation.run(
+                    work,
+                    ["/usr/bin/python3", "-I", "-S", "-c", attempt["code"]],
+                    attempt.get("timeout", 10),
+                    stop=control.exists,
+                )
             if result["status"] == "stopped":
                 result["status"] = "paused"
-            if result["returncode"] == 125:
+            if result.get("returncode") == 125:
                 result.update(
                     status="infrastructure", diagnosis="sandbox launch failed"
                 )
@@ -144,25 +251,29 @@ def execute(gate, project, head, task, attempt, base, control):
                 for p in work.rglob("*")
             ):
                 raise ValueError("Unsafe output")
+            for path, target in aliases.items():
+                if path.exists() or not path.parent.is_dir():
+                    raise ValueError("Host links changed")
+                path.symlink_to(target)
             if tree("rev-parse", "HEAD").decode().strip() != head:
                 raise ValueError("Wrong base")
             tree("add", "-f", "-A", "--", ":/", ":!/.agentc-data")
             names = (
-                tree("diff", "--cached", "--no-renames", "--name-only", "-z")
+                tree("diff", "--cached", "--no-renames", "--name-only", "-z", baseline)
                 .decode()
                 .split("\0")[:-1]
             )
             if set(names) - set(task["paths"]):
                 raise ValueError("Outside scope")
             patch = tree(
-                "diff", "--cached", "--no-renames", "--binary", "--no-ext-diff"
+                "diff", "--cached", "--no-renames", "--binary", "--no-ext-diff", baseline
             )
             path = base.with_suffix(".patch")
             path.write_bytes(patch)
             result.update(
                 files=names, patch=str(path), sha256=digest(patch), branch=branch
             )
-    except ValueError:
+    except (ValueError, PermissionError, KeyError):
         result = {
             "status": "blocked",
             "diagnosis": "unsafe workspace or unauthorized output",
@@ -202,7 +313,8 @@ def schedule(plan, tasks, state, allow_retry):
             state["tasks"][dep]["status"] != "passed" for dep in t.get("depends", [])
         ):
             continue
-        cost = t["attempts"][n]["cost"]
+        attempt = t["attempts"][n]
+        cost = attempt["cost"] + attempt.get("review_cost", 0)
         if cost > left or row["used"] + cost > t["budget"]:
             row["status"] = "budget"
             continue
@@ -221,7 +333,7 @@ def schedule(plan, tasks, state, allow_retry):
     return ready
 
 
-def runtime(args):
+def runtime(args, *, runner=None, active_skills=None, review=None):
     plan = json.loads(Path(args.manifest).read_text())
     tasks = validate(plan)
     project = Path(args.project).resolve(strict=True)
@@ -316,6 +428,17 @@ def runtime(args):
         state.pop("status", None)
         for row in rows.values():
             row.pop("approval", None)
+        if review:
+            for key, row in rows.items():
+                if row["status"] != "review":
+                    continue
+                entry = row["history"][-1]
+                verdict = review(key, entry["sha256"])
+                if verdict == "passed":
+                    row["status"] = "passed"
+                elif verdict == "repair":
+                    row["status"] = "failed" if len(row["history"]) < 3 else "escalated"
+                    entry["diagnosis"] = "independent review failed"
         retry = args.action == "resume"
         if retry:
             for key, row in rows.items():
@@ -349,12 +472,14 @@ def runtime(args):
                         "wave": state["wave"],
                         "worker": attempt["worker"],
                         "cost": attempt["cost"],
+                        "review_cost": attempt.get("review_cost", 0),
                         "alternative": attempt.get("alternative"),
                     }
                 )
                 row["status"] = "running"
-                state["used"] += attempt["cost"]
-                row["used"] += attempt["cost"]
+                reserved = attempt["cost"] + attempt.get("review_cost", 0)
+                state["used"] += reserved
+                row["used"] += reserved
                 jobs.append(
                     (
                         gate,
@@ -364,6 +489,9 @@ def runtime(args):
                         attempt,
                         directory / job,
                         directory / key,
+                        ancestors(tasks, rows, key),
+                        runner,
+                        active_skills or {},
                     )
                 )
             save(checkpoint, state)

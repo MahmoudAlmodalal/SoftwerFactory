@@ -288,7 +288,12 @@ class Resolution(unittest.TestCase):
         self.assertEqual(pins, {"ui": self.verify()["sha256"]})
         task = {"skills": ["ui"], "skill_pins": pins}
         resolver.check_task(self.plan, self.root, self.home, task)
+        from runtime import ActiveSkills
+        provider = ActiveSkills(self.plan, self.home)
+        self.assertEqual(provider.read(self.root, task), {"ui": (self.skill / "SKILL.md").read_text()})
         self.rule["comparison"]["variants"]["ui"]["a"]["case_sha256"] = "changed"
         self.save()
         with self.assertRaises(PermissionError):
             resolver.check_task(self.plan, self.root, self.home, task)
+        with self.assertRaises(PermissionError):
+            provider.read(self.root, task)

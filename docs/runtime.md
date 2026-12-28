@@ -17,3 +17,36 @@ A worker must never receive these credentials or write access to this installati
    approvals. A denied task spends nothing. Re-approve and resume after
    review. A changed manifest or HEAD requires reconciliation and a newly
    approved revision. Never reset the attempt ledger to bypass limits.
+
+## Build manifest and handoff
+
+`runtime.from_backlog(backlog, plan_id="example", budget=100, parallel=2,
+views={"overview": "v1"}, attempts={"F-build": [{"worker":"codex", "cost":40,
+"review_cost":10}, {"worker":"claude", "cost":40, "alternative":"simplify", "review_cost":10}]})`
+projects the approved planning graph onto build rows. Set explicit scope,
+acceptance, skills with digest pins, constraints and token ceilings first.
+For offline fixtures use a worker label other than a host name with a
+pre-approved Python `code` string instead. Each task inherits only the verified
+patches of its dependencies. Conflicting patches block before worker launch.
+Aliases for the factory skill are withheld from workers and restored afterwards.
+
+For subscription execution the trusted operator calls
+`runtime.runtime(args, runner=runner, active_skills=runtime.ActiveSkills(plan, home), review=lookup)`
+with the same argument namespace as the CLI. See [runner contract](subscriptions.md).
+Use an isolated, concurrency-safe reservation service. A host receives only
+existing scoped text files. The manifest's cost and review cost are reserved
+up front, even for rejected output. Actual usage is in the receipt.
+A proposal stays in review until a later resume invokes
+`lookup(task_id, patch_sha256)`. The trusted lookup returns `passed` or
+`repair` only for the current independently evaluated candidate. Return
+`None` for missing evidence. A lookup must read a prior result without
+starting paid work. Only approved alternatives may retry. Keep fixtures
+and production workers in separate manifests. Fixture success only proves
+execution and must never authorize a merge.
+
+Use the original discovery plan and trusted operator home for `ActiveSkills`.
+The worker receives only the requested instructions after the entire package,
+including references, is revalidated against project pins and current approvals.
+For offline execution on Linux, use Landlock ABI 3+ or bubblewrap with private
+namespaces, the system Python interpreter and libseccomp. Both modes deny
+network and process creation inside single-process jobs.
