@@ -6,6 +6,7 @@ import re
 from pathlib import PurePosixPath
 
 from design_gate import fingerprint
+from resolver import task_pins
 
 
 def schedule(a):
@@ -419,6 +420,9 @@ def bind(plan, previous):
             blockers.append("conflict")
         if t["role"] == "Developer" and not t["allowed_paths"]:
             blockers.append("allowed_paths")
+        t["skill_pins"] = task_pins(work["skills"], t["skills"])
+        if set(t["skills"]) - t["skill_pins"].keys():
+            blockers.append("skills")
         t["blockers"] = blockers
         t["status"] = "draft" if blockers else "pending-approval"
         t["revision"] = versions[t["id"]] = fingerprint({

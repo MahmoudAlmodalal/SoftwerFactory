@@ -279,3 +279,16 @@ class Resolution(unittest.TestCase):
         self.policy.write_text(json.dumps({"ui": self.rule, "speed": rule}))
         with self.assertRaisesRegex(ValueError, "Responsibility"):
             resolver.install(*args, ["speed"])
+
+    def test_recheck_task_pins_and_equal_case_content(self):
+        self.attest("read")
+        resolver.install(self.plan, self.root, self.home, ["ui"])
+        result = resolver.resolve(self.plan, self.root, self.home)
+        pins = resolver.task_pins(result, ["ui"])
+        self.assertEqual(pins, {"ui": self.verify()["sha256"]})
+        task = {"skills": ["ui"], "skill_pins": pins}
+        resolver.check_task(self.plan, self.root, self.home, task)
+        self.rule["comparison"]["variants"]["ui"]["a"]["case_sha256"] = "changed"
+        self.save()
+        with self.assertRaises(PermissionError):
+            resolver.check_task(self.plan, self.root, self.home, task)

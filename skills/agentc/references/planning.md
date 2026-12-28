@@ -27,3 +27,8 @@ of relevant diagram IDs, defaulting to all selected views. The backlog shows
 per-role token totals and a repair reserve of 20% of each build ceiling rounded
 down. This reserve is already inside each ceiling. A pending approval is never
 an execution grant. Resolve task blockers before requesting authorization.
+
+Build tasks list `skill_pins` only for required skills active in both hosts.
+The trusted coordinator calls `resolver.check_task(plan, root, home, task)` on
+the reviewed task before dispatch. Replan on drift. Newly generated skill
+comparisons include case content digests to detect mismatched trial inputs.
