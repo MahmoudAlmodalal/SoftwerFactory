@@ -86,6 +86,10 @@ def _syscalls():
 
 
 def _launch():
+    # Terminate this single-process worker if the coordinator dies mid-job.
+    _checked(C.CDLL(None).prctl(1, 9, 0, 0, 0))  # PR_SET_PDEATHSIG, SIGKILL
+    if os.getppid() != int(sys.argv[1]):
+        raise OSError("Coordinator disconnected")
     for kind, limit in (
         (resource.RLIMIT_AS, 512 << 20),
         (resource.RLIMIT_FSIZE, 16 << 20),
@@ -95,10 +99,10 @@ def _launch():
         resource.setrlimit(kind, (limit, limit))
     _filesystem()
     _syscalls()
-    os.execvp(sys.argv[1], sys.argv[1:])
+    os.execvp(sys.argv[2], sys.argv[2:])
 
 
-def run(workspace, argv, timeout=10):
+def run(workspace, argv, timeout=10, stop=None):
     """Discard worker streams. Only the coordinator creates the outcome report."""
     root = Path(workspace).resolve(strict=True)
     if not argv or isinstance(argv, str) or not math.isfinite(timeout) or timeout <= 0:
@@ -117,24 +121,46 @@ def run(workspace, argv, timeout=10):
         ):
             raise ValueError("Worktree contains a special file or hard link")
     start = time.monotonic()
-    try:
-        result = subprocess.run(
-            [sys.executable, "-I", "-S", str(Path(__file__).resolve()), *argv],
-            check=False,
-            cwd=root,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root)},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-            start_new_session=True,
-        )
-        code = result.returncode
-        status = "passed" if code == 0 else "failed"
-    except subprocess.TimeoutExpired:
-        code, status = None, "timeout"
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(Path(__file__).resolve()),
+            str(os.getpid()),
+            *argv,
+        ],
+        cwd=root,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root)},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    ) as proc:
+        code = None
+        try:
+            while True:
+                if stop and stop():
+                    status = "stopped"
+                    break
+                remaining = timeout - (time.monotonic() - start)
+                if remaining <= 0:
+                    status = "timeout"
+                    break
+                try:
+                    code = proc.wait(timeout=min(0.1, remaining))
+                    status = "passed" if code == 0 else "failed"
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if code is None:
+                proc.kill()
     return {"status": status, "returncode": code, "elapsed": time.monotonic() - start}
 
 
 if __name__ == "__main__":
-    _launch()
+    try:
+        _launch()
+    except OSError:
+        sys.exit(125)  # Reserved for launcher failures.
