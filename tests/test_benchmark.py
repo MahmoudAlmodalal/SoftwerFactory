@@ -23,6 +23,8 @@ class Benchmark(unittest.TestCase):
 
     def test_fixtures_distinguish_failing_snapshot_from_reference(self):
         proposal = self.cli("verify")
+        frozen = CLI.parents[3] / "docs/benchmark-cases.json"
+        self.assertEqual(proposal, json.loads(frozen.read_text()))
         self.assertEqual(proposal["status"], "proposed")
         self.assertEqual(len(proposal["cases"]), 5)
         for result in proposal["cases"].values():
