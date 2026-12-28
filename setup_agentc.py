@@ -54,14 +54,14 @@ def linked(path, target):
 
 def inspect_snapshot(current):
     version = os.readlink(current)
-    if not re.fullmatch("setup-[0-9a-f]{64}", version):
+    if not re.fullmatch(r"setup-[0-9a-f]{64}(?:\.[0-9]+)?", version):
         raise ValueError("Unknown installation")
     root = current.parent / version
     receipt = root / "receipt.json"
     if root.is_symlink() or receipt.is_symlink() or not receipt.is_file():
         raise ValueError("Missing receipt")
     raw = receipt.read_bytes()
-    if version != "setup-" + sha256(raw).hexdigest():
+    if version.partition(".")[0] != "setup-" + sha256(raw).hexdigest():
         raise ValueError("Invalid receipt")
     manifest = json.loads(raw)
     unchanged = []
@@ -104,7 +104,6 @@ def manage(args):
         raise ValueError("Unsafe parent link")
     removing = args.action == "uninstall"
     version, files = package(hosts) if not removing else ("", {})
-    dest = state / version
     old = None
     clean = False
     if current.is_symlink():
@@ -113,7 +112,17 @@ def manage(args):
             raise ValueError("Different host selection")
     intact = all(linked(project / link, TARGET) for link in links)
     installed = old is not None and intact and clean
-    up_to_date = installed and old == dest
+    up_to_date = installed and old.name.partition(".")[0] == version
+    # An inactive snapshot can still contain local edits or bytecode.
+    dest = state / version
+    if up_to_date:
+        dest = old
+    elif not removing:
+        suffix = 0
+        while os.path.lexists(dest):
+            suffix += 1
+            dest = state / f"{version}.{suffix}"
+        version = dest.name
     checks = {
         "Python >= 3.10": sys.version_info >= (3, 10),
         "PyYAML": removing or importlib.util.find_spec("yaml") is not None,
