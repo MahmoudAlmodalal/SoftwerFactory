@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import subprocess
 from contextlib import closing
 from pathlib import Path
 
@@ -87,13 +88,87 @@ def prepare(version, quality, checks, recovery):
     return json.dumps(_bundle(version, revision, recovery), sort_keys=True).encode()
 
 
+# The supported deployable is a self-contained static site. Extra repository
+# content (including secrets, CI and acceptance fixtures) never enters the bundle.
+SITE_FILES = (
+    "index.html", "README.md", "LICENSE", "NOTES.md", "TESTS.md",
+    "ARCHITECTURE.md", "MAINTENANCE.md", "KNOWN-ISSUES.md",
+)
+
+
+def site(repository, commit):
+    """Read only regular UTF-8 release files from a pinned Git commit."""
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", *args], cwd=repository, timeout=15
+        )
+
+    _hex(commit)
+    files = {}
+    for name in SITE_FILES:
+        path = "handover/" + name
+        entry = git("ls-tree", commit, "--", path).split()
+        if not entry or entry[0] != b"100644" or entry[1] != b"blob":
+            raise ValueError("Expected a regular handover file")
+        if int(git("cat-file", "-s", entry[2])) > 2**20:
+            raise ValueError("Handover file too large")
+        files[name] = git("cat-file", "blob", entry[2]).decode("utf-8")
+    return files
+
+
+def _site_bundle(version, revision, migration, files):
+    data = _bundle(version, revision, migration)
+    if set(files) != set(SITE_FILES) or any(
+        not isinstance(v, str) or not v.strip() or "\x00" in v
+        or re.search(r"(?i)(?:BEGIN .*PRIVATE KEY|(?:token|password|secret)\s*[:=])", v)
+        for v in files.values()
+    ):
+        raise ValueError("Unsafe handover")
+    if f"<h1>Release {version}</h1>" not in files["index.html"]:
+        raise ValueError("Missing version health marker")
+    data.update(
+        mode="verified", files={**files, "config.json": '{"mode":"static"}'}
+    )
+    return data
+
+
+def stage(repository, version, quality, recovery, run_checks):
+    """Run trusted staging checks on the exact bytes later reviewed and deployed."""
+    if quality.get("mode") != "verified":
+        raise ValueError("Expected independently verified gates")
+    revision = quality["revision"].copy()
+    if not re.fullmatch("[0-9a-f]{64}", revision["policy"]):
+        revision["policy"] = digest(revision["policy"].encode())
+    files = site(repository, revision["candidate"])
+    if (
+        quality.get("merge_allowed") is not True
+        or quality.get("gates") != dict.fromkeys(GATES, "passed")
+        or recovery.get("status") != "passed"
+        or recovery.get("target") != "sqlite:items"
+        or recovery.get("backup_verified") is not True
+        or recovery.get("restored") is not True
+    ):
+        raise ValueError("Missing verified release evidence")
+    package = json.dumps(
+        _site_bundle(version, revision, recovery, files), sort_keys=True
+    ).encode()
+    receipt = run_checks(package)
+    if receipt != {"release": digest(package), "checks": dict.fromkeys(CHECKS, "passed")}:
+        raise ValueError("Staging failed or tested a different artifact")
+    return package
+
+
 def _verify(package, expected):
     if digest(package) != expected:
         raise ValueError("Artifact changed")
     try:
         data = json.loads(package)
-        rebuilt = _bundle(data["version"], data["revision"], data["migration"])
-    except (KeyError, TypeError) as exc:
+        if data.get("mode") == "verified":
+            files = {name: data["files"][name] for name in SITE_FILES}
+            rebuilt = _site_bundle(data["version"], data["revision"], data["migration"], files)
+        else:
+            rebuilt = _bundle(data["version"], data["revision"], data["migration"])
+    except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Malformed handover") from exc
     if json.dumps(rebuilt, sort_keys=True).encode() != package:
         raise ValueError("Unexpected handover content")
@@ -108,15 +183,36 @@ def install(package, expected, destination):
         (root / name).write_text(content, encoding="utf-8")
 
 
-def request_release(tracker, task, package, read_version):
+def request_release(tracker, task, package, read_version, *, repository=None, policy=None):
     """Open the fixture release PR and defer its protected merge until approved."""
     release = digest(package)
     data = _verify(package, release)
     migration = data["migration"]
+    verified = data.get("mode") == "verified"
+
+    pins = {}
+    if verified:
+        revision = data["revision"]
+        policy = revision["policy"] if policy is None else policy
+        if policy != revision["policy"] and digest(policy.encode()) != revision["policy"]:
+            raise ValueError("Policy revision changed")
+        pins = dict(policy=policy, acceptance=revision["acceptance"])
+
+    def verify_source(commit):
+        if verified and (
+            repository is None or site(repository, commit)
+            != {name: data["files"][name] for name in SITE_FILES}
+        ):
+            raise ValueError("Handover does not match reviewed source")
+        return read_version(commit)
+
+    if verify_source(data["revision"]["candidate"]) != data["version"]:
+        raise ValueError("Version changed")
     request = tracker.pull(
         task,
         "release",
-        scope=data["files"]["NOTES.txt"],
+        scope=(f"Release {data['version']} · see reviewed NOTES.md" if verified
+               else data["files"]["NOTES.txt"]),
         evidence=f"SHA-256 {release} passed {', '.join(CHECKS)} and five quality gates.",
         risks=(
             f"SQLite rehearsal restored {migration['rows_before']} initial rows "
@@ -130,7 +226,6 @@ def request_release(tracker, task, package, read_version):
         request["branch"] != "staging"
         or request["base"] != "main"
         or tracker.candidate(task) != candidate
-        or read_version(candidate["candidate"]) != data["version"]
     ):
         raise ValueError("Review updated staging candidate")
 
@@ -138,11 +233,11 @@ def request_release(tracker, task, package, read_version):
         if approved != revision:
             raise ValueError("Release request mismatch")
         # Tracker verifies the merge commit's parents, tree and trusted checks.
-        merged = tracker.merge(task, candidate)["merged"]
+        merged = tracker.merge(task, candidate, **pins)["merged"]
         return {
             "merged": merged,
             "parents": [candidate["base"], candidate["head"]],
-            "version": read_version(merged),
+            "version": verify_source(merged),
         }
 
     return merge
