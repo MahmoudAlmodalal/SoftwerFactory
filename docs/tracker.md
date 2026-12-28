@@ -139,3 +139,33 @@ Never deserialize worker claims into this interface. Pass the current operator
 pins to `flow.merge(task, version, policy=policy, acceptance=acceptance)`.
 The external check ID binds the pins to the candidate. Publication reconciles
 a lost response by looking for that ID before retrying.
+
+## حالة التذاكر والفروع وطلبات الدمج
+
+شغّل الأمر من بيئة المنسق الموثوق. استخدم مجلد حالة المتتبّع الخاص الخارجي
+بصلاحية `0700` والمخصّص لمستودع ومشروع واحدين.
+
+```sh
+./agentc github status --project "$PROJECT" --state "$TRACKER_STATE" \
+  --repo "$REPO" --project-id "$PROJECT_NODE_ID" --json
+```
+
+يعرض الأمر آخر ارتباط محلي لكل مهمة ويبيّن وجود تعارض أو تعديل معلّق.
+استخدم `--task T44` لتحديد مهمة، واحذف `--json` للتقرير العربي.
+لا يستدعي الوضع الافتراضي GitHub. تبقى حالة عضوية Project V2 محلية.
+لقراءة حالة التذكرة والفرع وطلب الدمج من GitHub أضف
+`--live --task T44 --store "$STORE" --actor "$ACTOR"` بعد مراجعة الربط
+وتفويضه من المنسق. يُستدعى التالي فقط بعد مصادقة المالك وموافقته على
+قراءة المهمة المحددة.
+
+```python
+from quality_cli import status_scope
+policy.approve(actor, *status_scope(flow._load("T44")))
+```
+
+يلزم تثبيت هوية المستخدم ومسارات التخزين في المضيف كما في بقية أوامر المنسق.
+يتحقق الأمر من التفويض قبل كل قراءة ولا يعدّل التذاكر أو سجل المتتبّع.
+تغيير المستودع أو المشروع أو رقم التذكرة أو الفرع أو رقم طلب الدمج يتطلب
+تفويضاً مطابقاً من جديد. يوقف المتتبّع المزامنة عند فقد علامة المهمة،
+والدمج عند تغيّر رابط التذكرة أو إغلاقها. بعد فقد رد الإغلاق يقرأ الحالة
+مجدداً قبل أي طلب تعديل.

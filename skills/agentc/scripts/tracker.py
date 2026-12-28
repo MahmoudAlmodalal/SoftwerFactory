@@ -249,11 +249,21 @@ class Tracker:
         record["pending"] = state
         return self._save(record)
 
+    def _issue(self, record):
+        issue = self.api.request("GET", f"issues/{record['issue']}")
+        body = issue.get("body") or ""
+        task = record["task"]
+        if ("pull_request" in issue or issue["number"] != record["issue"]
+                or not (body.startswith(f"<!-- agentc:{task} -->")
+                        or f"<!-- AgentC {task} -->" in body.splitlines())):
+            raise Blocked("Issue binding changed")
+        return issue
+
     def sync(self, task, title, *, accept_remote=None):
         record = self._load(task)
         marker = f"<!-- agentc:{task} -->"
         if "issue" in record:
-            issue = self.api.request("GET", f"issues/{record['issue']}")
+            issue = self._issue(record)
         else:
             issues = self.api.request("GET", "issues?state=all")
             issue = _one(
@@ -320,6 +330,8 @@ class Tracker:
         branch = f"{kind}/{task}"
         if "branch" in record and record["branch"] != branch:
             raise Blocked("Already bound to another branch")
+        if "sensitive" in record and record["sensitive"] != sensitive:
+            raise Blocked("Task sensitivity changed")
         if record.get("started"):
             return record
         base = "main" if kind == "hotfix" else "staging"
@@ -367,12 +379,7 @@ class Tracker:
         branch = record["branch"]
         origin = record["origin"]
         head = self._tip(branch)
-        issue = self.api.request("GET", f"issues/{record['issue']}")
-        body = issue.get("body") or ""
-        if (issue["state"] != "open" or self._tip("staging") != origin
-                or "pull_request" in issue or issue["number"] != record["issue"]
-                or not (body.startswith(f"<!-- agentc:{task} -->")
-                        or f"<!-- AgentC {task} -->" in body.splitlines())):
+        if self._issue(record)["state"] != "open" or self._tip("staging") != origin:
             raise Blocked("Issue or staging changed")
         if not old:
             if head != origin or "pr" in record:
@@ -470,12 +477,13 @@ class Tracker:
         return self._save(record)
 
     def _binding(self, record, pr):
-        if "submission" in record and (
-            not record.get("submitted_head") or record["submitted_head"] != pr["head"]["sha"]
-            or f"Refs #{record['issue']}" not in (pr.get("body") or "").splitlines()
-            or not pr["body"].startswith(f"<!-- agentc:{record['task']}:{record['kind']} -->")
-        ):
-            raise Blocked("Pull request no longer matches reviewed submission")
+        body = pr.get("body") or ""
+        if (f"Refs #{record['issue']}" not in body.splitlines()
+                or not body.startswith(f"<!-- agentc:{record['task']}:{record['kind']} -->")
+                or "submission" in record and (
+                    not record.get("submitted_head") or record["submitted_head"] != pr["head"]["sha"]
+                )):
+            raise Blocked("Pull request no longer matches the task")
         if (pr["head"]["ref"], pr["base"]["ref"], pr["head"]["repo"]["full_name"]) != (
             record["branch"],
             record["base"],
@@ -624,11 +632,16 @@ class Tracker:
         pr = self.api.request("GET", path)
         self._binding(record, pr)
         if record.get("merged"):
+            if (record.get("attempt") != version or not pr.get("merged")
+                    or pr.get("merge_commit_sha") != record["merged"]):
+                raise Blocked("Merge receipt mismatch")
             return record
         regular = (
             record["branch"] not in {"main", "staging"} and record["base"] == "staging"
         )
         if not pr["merged"]:
+            if self._issue(record)["state"] != "open":
+                raise Blocked("Issue closed")
             self._protected()
             if version != self.candidate(task):
                 raise Blocked("Review the new candidate")
@@ -693,8 +706,10 @@ class Tracker:
             self._passed(record["merged"])
             if self._tip("staging") != record["merged"]:
                 raise Blocked("Review staging changes")
-        issue = self.api.request(
-            "PATCH", f"issues/{record['issue']}", {"state": "closed"}
-        )
+        issue = self._issue(record)
+        if issue["state"] != "closed":
+            issue = self.api.request(
+                "PATCH", f"issues/{record['issue']}", {"state": "closed"}
+            )
         record.update(state=issue["state"], updated=issue["updated_at"])
         return self._save(record)
