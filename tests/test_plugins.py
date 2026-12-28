@@ -218,3 +218,60 @@ class Plugins(unittest.TestCase):
         self.assertIn("privacy", plan["questions"]["healthcare_privacy"])
         self.assertNotIn("healthcare_access", plan["questions"])
         self.assertTrue(plan["domain_pack"]["expert_review"])
+
+    def test_pinned_composition(self):
+        ui = self.install(self.package())
+        theme = self.package("theme")
+        for folder in ["skills", "agents", "workflows"]:
+            (theme / folder).rename(self.base / folder)
+        (theme / "templates/app/index.html").rename(theme / "templates/app/style.css")
+        self.install(theme)
+        items = ["ui/app", "theme/app"]
+        self.assertEqual(plugins.compose(self.root, [])["files"], [])
+        self.assertEqual(plugins.active_components(self.root)["ui"]["components"]["skills"], ["layout"])
+        proposal = plugins.compose(self.root, items)
+        self.assertFalse(proposal["applied"])
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            plugins.compose(self.root, items, approved=proposal["sha256"])
+        self.assertFalse((self.root / "index.html").exists())
+        with self.assertRaises(ValueError):
+            plugins.compose(self.root, items[:1], approved=proposal["sha256"], dependencies=["vue"])
+        result = plugins.compose(self.root, items, approved=proposal["sha256"], dependencies=["vue"])
+        self.assertTrue(result["applied"])
+        self.assertEqual(result["files"], ["index.html", "style.css"])
+        self.assertEqual((self.root / "style.css").read_text(), "raise RuntimeError")
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            plugins.compose(self.root, items, approved=proposal["sha256"], dependencies=["vue"])
+        (ui / "templates/app/index.html").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "altered"):
+            plugins.compose(self.root, items)
+
+    def test_template_protected_settings_and_aliases(self):
+        path = self.package()
+        (path / "templates/app/.git").mkdir()
+        (path / "templates/app/.git/config").write_text("alter")
+        self.install(path)
+        with self.assertRaisesRegex(ValueError, "protected"):
+            plugins.compose(self.root, ["ui/app"])
+        plugins.remove(self.root, "ui")
+        (path / "templates/app/.git").rename(path / "templates/app/sub")
+        self.install(path)
+        (self.root / "sub").symlink_to(self.base)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            plugins.compose(self.root, ["ui/app"])
+
+    def test_installed_contract_for_each_domain(self):
+        for folder in sorted(plugins.PACKS.glob("*/manifest.yaml")):
+            name = folder.parent.name
+            with self.subTest(name=name):
+                self.install(folder.parent)
+                result = plugins.platform_contract(self.root, name)
+                self.assertEqual(result["support"], "planning")
+                self.assertTrue(result["acceptance"])
+                if name == "education":
+                    web, mobile = (result["platforms"][k] for k in ("web", "mobile"))
+                    self.assertNotEqual(web["check"], mobile["check"])
+                    self.assertNotEqual(web["skill"], mobile["skill"])
+                plugins.remove(self.root, name)
+                with self.assertRaises(ValueError):
+                    plugins.platform_contract(self.root, name)
