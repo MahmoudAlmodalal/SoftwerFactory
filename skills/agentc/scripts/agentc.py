@@ -10,6 +10,10 @@ import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
 
+# A normal host invocation must leave the checked installation unchanged.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 import managers
 import planning
 import plugins

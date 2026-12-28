@@ -81,6 +81,7 @@ def validate(plan):
     for key in [plan["id"], *tasks]:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", key):
             raise ValueError("Invalid identifier")
+    modes = set()
     for t in tasks.values():
         for field in ("paths", "depends", "resources"):
             values = t.get(field, [])
@@ -110,6 +111,9 @@ def validate(plan):
                 raise ValueError("Invalid attempt limits")
             host = a["worker"]
             proposal = host in subscription.COMMANDS
+            modes.add(proposal)
+            if len(modes) > 1:
+                raise ValueError("Do not combine fixture jobs and subscription proposals")
             code = a.get("code")
             if not isinstance(host, str) or not host.strip():
                 raise ValueError("Expected worker")

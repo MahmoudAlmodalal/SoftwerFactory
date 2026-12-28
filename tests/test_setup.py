@@ -104,6 +104,18 @@ class Setup(unittest.TestCase):
         self.assertTrue(list(discovery.glob("revision-*/diagrams/context.mmd")))
         self.assertFalse(list(discovery.glob("revision-*/index.html")))
 
+    def test_standard_host_invocation_keeps_checked_snapshot_clean(self):
+        self.invoke("--apply")
+        env = dict(os.environ, HOME=str(self.project.parent), PATH="")
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+        for link in self.hosts:
+            subprocess.check_output(
+                [sys.executable, link / "scripts/agentc.py", "--project", self.project],
+                env=env, cwd=self.project,
+            )
+            self.assertFalse((link / "scripts/__pycache__").exists())
+            self.assertTrue(json.loads(self.invoke("doctor"))["matches_source"])
+
     def test_upgrade_interruption_and_uninstall(self):
         import shutil
 

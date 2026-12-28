@@ -16,13 +16,23 @@ from setup_agentc import ROOT, package
 
 def build():
     _, files = package(["codex", "claude"])
-    files["setup_agentc.py"] = (ROOT / "setup_agentc.py").read_bytes()
+    def include(name):
+        path = ROOT / name
+        if path.resolve() != path or not path.is_file():
+            raise ValueError("Missing or linked release resource")
+        files[name] = path.read_bytes()
+
+    include("setup_agentc.py")
     for name in ("CHANGELOG.md", "CONTRIBUTING.md", "README.md",
-                 "examples/clinic.json", "examples/clinic-roadmap.json"):
+                 "examples/clinic.json", "examples/clinic-roadmap.json",
+                 "packs/README.md", "catalog.html", "docs/architecture/index.html",
+                 "docs/specs/README.md", "qualify.py"):
         if (ROOT / name).is_file():
-            files[name] = (ROOT / name).read_bytes()
+            include(name)
     for doc in [
         "setup",
+        "phase2",
+        "coverage",
         "runtime",
         "quality",
         "delivery",
@@ -32,7 +42,9 @@ def build():
     ]:
         p = ROOT / "docs" / (doc + ".md")
         if p.exists():
-            files["docs/" + p.name] = p.read_bytes()
+            include("docs/" + p.name)
+    for number in range(1, 15):
+        include(f"docs/specs/AC-{number:02d}.md")
     buf = io.BytesIO()
     with ZipFile(buf, "w") as z:
         for name, raw in sorted(files.items()):
@@ -144,11 +156,13 @@ def pending(archive, lookup):
     for key, checks in REQUIREMENTS.items():
         receipt = lookup(digest, key) if lookup else None
         if (
-            not receipt or receipt.get("digest") != digest
+            not isinstance(receipt, dict) or receipt.get("digest") != digest
             or receipt.get("requirement") != key
-            or not receipt.get("reviewer")
-            or not receipt.get("author")
-            or receipt["reviewer"] == receipt["author"]
+            or any(not isinstance(receipt.get(role), str)
+                   or not receipt[role] or receipt[role] != receipt[role].strip()
+                   for role in ("author", "reviewer"))
+            or receipt["reviewer"].casefold() == receipt["author"].casefold()
+            or not isinstance(receipt.get("checks"), dict)
             or not all(receipt.get("checks", {}).get(c) is True for c in checks)
         ):
             missing.append(key)

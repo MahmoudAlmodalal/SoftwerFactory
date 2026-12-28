@@ -36,7 +36,8 @@ class Qualification(unittest.TestCase):
 
         bundle = buffer.getvalue()
         self.assertFalse(qualify.pending(bundle, receipt))
-        for bad in (dict(digest="stale"), dict(reviewer="worker"), dict(checks={})):
+        for bad in (dict(digest="stale"), dict(reviewer="worker"), dict(reviewer="Worker"),
+                    dict(reviewer="  "), dict(checks=None), dict(checks={})):
             self.assertEqual(
                 set(qualify.pending(bundle, lambda d, k: dict(receipt(d, k), **bad))),
                 set(qualify.REQUIREMENTS),

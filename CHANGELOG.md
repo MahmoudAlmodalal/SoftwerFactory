@@ -1,0 +1,27 @@
+# Changelog
+
+## Unreleased
+
+This review stack starts from `2b28706`. No release has been published.
+
+- New and adopted projects can reconcile stack evidence, review design
+  revisions and preview scope changes before saving. Existing incomplete
+  plans remain drafts until their requirements and approvals are refreshed.
+- Dispatch now consumes task permissions, isolated worktrees, approved skill
+  snapshots and sealed acceptance. The Linux worker can use bubblewrap when
+  Landlock is unavailable.
+- GitHub synchronization can adopt existing task markers. Candidate checks
+  include policy and acceptance pins. Fixture results remain local.
+- Added local static handover, durable scoped incidents, reviewed template
+  composition, a controlled benchmark protocol and package qualification.
+- The installer checks for unexpected runtime files. Preserve local edits
+  outside the installation before upgrading.
+
+### Rollback
+
+Keep the previous trusted checkout, client backup and active configuration.
+Stop dispatch, reconcile outstanding actions, and use the previous checkout's
+installer to preview the downgrade before applying it. Restore the matching
+private coordinator state from a protected backup only after reconciling
+external receipts. Never reuse a grant for a changed target. See
+[setup](docs/setup.md) and [delivery](docs/delivery.md).

@@ -1,4 +1,4 @@
-# AgentC · نسخة المقابلة والتخطيط
+# AgentC · المقابلة والتخطيط والتنفيذ المحلي
 
 [فهرس المواصفات وقضايا GitHub وترتيب التنفيذ](docs/specs/README.md)
 
@@ -40,8 +40,36 @@ export AGENTC_CHROMIUM=/path/to/chromium
 
 يكتشف البرنامج chromium من PATH أو متصفح Playwright المحلي على Linux. اختبر عبر `python3 -m unittest discover -s tests`.
 
-## المرحلة الثانية
+## دورة العمل المحلية
 
-جرّب [دليل التخطيط والتقييم](docs/phase2.md). تولّد النسخة الحالية وثائق المشروع والفريق والمراجعة وتتيح تثبيت المهارات المحلية المعتمدة بطلب صريح. لا تشغّل وكلاء تطوير ولا تنفّذ عمليات Git أو نشر.
+استخدم [دليل التثبيت بالعربية والإنجليزية](docs/setup.md) للمشروع الجديد أو القائم.
+جرّب [التخطيط](docs/phase2.md) و[الإضافات](packs/README.md). يستعرض الخيار
+`--preview-plan` المهام وأثر التغيير دون حفظ. يولّد `--plan` نسخة للمراجعة.
 
-# SoftwerFactory
+يتولى المنسّق الموثوق [التنفيذ المعزول](docs/runtime.md) بعد اعتماد النطاق
+والتصميم والميزانية. تربط [بوابات الجودة](docs/quality.md) القبول بإصدار
+العمل. يشرح [دليل GitHub](docs/tracker.md) متطلبات المزامنة، ويشرح
+[دليل التسليم](docs/delivery.md) استعادة الحزمة التجريبية. لا تمنح المقابلة
+أو نتائج المحاكاة إذن تشغيل الاشتراكات أو الدمج أو النشر.
+
+## Local verification and release review
+
+Start with [setup and recovery](docs/setup.md). The Linux tests require the
+system interpreter, Git, PyYAML, libseccomp and either Landlock ABI 3+ or
+bubblewrap with usable namespaces. Configure the optional renderer above for
+the full gallery and browser checks.
+
+```sh
+export NODE_PATH="$HOME/.cache/agentc-tools/node_modules"
+AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests
+python3 -B qualify.py --output "$(mktemp -d)"
+```
+
+A successful rehearsal produces a reproducible ZIP and a readiness decision.
+A hold means evidence is still missing. Review [issue coverage](docs/coverage.md),
+[subscription controls](docs/subscriptions.md), [benchmark conditions](docs/benchmark.md),
+[contributing](CONTRIBUTING.md) and [changes](CHANGELOG.md) before rollout.
+The example deployment target supports a self-contained static site and a
+synthetic SQLite migration. Cross-host tests use local skill links. Real
+subscription sessions, provider checks and disposable GitHub validation
+are separate operator activities.
