@@ -27,3 +27,9 @@ Install the optional Python package `cryptography>=41` in the coordinator enviro
 ## Distribution review
 
 The archive includes the Apache-2.0 license, documentation, local skill, catalog, pack manifests and renderer source. The inventory lists each payload file hash and external runtime requirements. External runtimes, subscription tools and optional gallery dependencies are installed separately. Preserve copyright notices, applicable NOTICE terms and notices of modifications. Review catalog and template provenance, any redistributed third-party content, fonts and generated output before distribution. Verify actual deployed versions and transitive licenses separately. A candidate name, passing tests or an inventory alone cannot satisfy license review.
+
+### Checking the factory repository
+
+For the factory's own reviewed Git mirror only, the trusted evaluator can pass `factory_aliases=True` to `quality_provider.LocalProvider`. This checks the exact two Git symlink blobs for the host aliases and requires the canonical skill source. The evaluator never follows or materializes links. Commands running inside the isolated snapshot inspect `skills/agentc/SKILL.md` directly. Exercise installed aliases separately through setup. Ordinary project checks still reject every symlink. Review the evaluator change independently before enabling this mode.
+
+Bind the alias setting, mirror and check commands to the approved policy revision. Any change requires resealing before review.
