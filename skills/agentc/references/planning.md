@@ -10,3 +10,12 @@ Use the normal project and input options. See [the sample patch](../../../exampl
 - `--search TERM` checks local skill names. Only use `--online` for an authorized non-sensitive public term. Results are research leads. `--evaluate results.json` ranks supplied comparable trials, never approving the winner.
 - Only after an explicit request to install named skills and independent attestation, run `--install id1,id2` against saved answers. No downloads or implicit changes to global tools. Missing approvals are blockers for installation only.
 - `--probe-mcp NAME` starts a local stdio server from the user's configuration. Require prior authorization for that command and its possible external effects. It initializes and lists tools only. Report missing configuration and leave remote credentials outside the project.
+
+Use the current preview's `design_contracts[view]` from the trusted host.
+Each contract links the proposed Mermaid digest to scoped answers and observed
+evidence. For independent review call `DecisionStore.review_contract(author,
+reviewer, contract, report)` with authenticated identities. Record risk,
+evidence, improvement, verification, disposition, cost, performance, security
+and maintenance as text. Use `decide(owner, view, contract["revision"], action)`
+for approve, revise or defer and `history(view, revision)` to audit these decisions.
+Never derive an identity or an approval from a gallery export.

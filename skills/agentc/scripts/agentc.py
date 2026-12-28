@@ -16,7 +16,7 @@ import plugins
 import resolver
 import yaml
 from adopt import inspect_project, reconcile
-from diagrams import compare, draw, metadata, select
+from diagrams import compare, design_contracts, draw, metadata, select
 from interview import BASE, FOLLOW, analyze
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -192,12 +192,19 @@ def generate(folder, plan, previous=None):
     lines.extend(["", "## تخصصات تحتاج تغطية", "", ", ".join(plan["gaps"]) or "—"])
     (out / "plan.json").write_text(dump(plan))
     if choices["selected"]:
+        lines.extend(["", "## المخططات المقترحة وأدلة النظام القائم", ""])
+        for key, contract in plan["design_contracts"].items():
+            sources = sorted({e["source"] for e in contract["observed"]})
+            lines.append(f"- {key} · {', '.join(sources) or 'بدون دليل مرصود'}")
         target = out / "diagrams"
         target.mkdir()
         views = []
         for key in choices["selected"]:
             (target / (key + ".mmd")).write_text(draw(key, a) + "\n")
             view = metadata(key, a)
+            contract = plan["design_contracts"][key]
+            view.update(revision=contract["revision"], basis="proposed",
+                        observed=contract["observed"])
             relevant = [
                 f
                 for f in plan.get("phase2", {}).get("findings", [])
@@ -379,6 +386,7 @@ def main():
         plan = preview(values)
         if inventory and values.get("mode") != "new":
             reconcile(plan, inventory)
+        plan["design_contracts"] = design_contracts(root, plan)
         return plan
 
     if args.interview:
