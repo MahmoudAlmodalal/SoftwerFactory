@@ -1,6 +1,9 @@
 """Generate only requested views from structured interview facts."""
 
+import hashlib
+import json
 import re
+from difflib import unified_diff
 from itertools import pairwise
 
 from interview import words
@@ -207,22 +210,61 @@ def select(a, signals):
     selected = {"all": list(VIEWS), "none": [], "recommended": suggested}.get(
         str(mode), words(mode)
     )
-    selected = list(dict.fromkeys(selected))
-    missing = {}
+    requested = dict.fromkeys(selected)
+    selected = [key for key in requested if key in VIEWS]
+    unsupported = {
+        key: "Unsupported diagram type. Describe your custom view or choose a listed ID explicitly."
+        for key in requested
+        if key not in VIEWS
+    }
+    missing = unsupported.copy()
     for key in selected:
-        if key not in VIEWS:
-            missing[key] = "Unsupported diagram type. Request a custom diagram."
-            continue
         try:
             draw(key, a)
         except (ValueError, KeyError, TypeError) as error:
             missing[key] = str(error)
     return {
         "options": {k: v[0] for k, v in VIEWS.items()},
+        "questions": {k: v[2] for k, v in VIEWS.items()},
+        "unsupported": unsupported,
         "recommended": suggested,
         "selected": selected,
         "missing": missing,
     }
+
+
+def compare(view, previous, source):
+    """Only render a prior source reproducible from its structured interview."""
+    if not previous:
+        return
+    key = view["id"]
+    target = previous / "diagrams" / (key + ".mmd")
+    plan = previous / "plan.json"
+    manifest = previous / "review-manifest.json"
+    if any(p.is_symlink() for p in (previous, target.parent, target, plan, manifest)):
+        raise ValueError("Refusing linked diagram history")
+    if not target.is_file():
+        return
+    before = draw(key, json.loads(plan.read_text())["answers"]) + "\n"
+    digest = hashlib.sha256(before.encode()).hexdigest()
+    if target.read_bytes() != before.encode() or (
+        manifest.exists()
+        and json.loads(manifest.read_text())["hashes"].get(key) != digest
+    ):
+        raise ValueError("Previous diagram changed outside the interview: " + key)
+    if source != before:
+        view["previous"] = {
+            "source": before,
+            "revision": previous.name,
+            "diff": "".join(
+                unified_diff(
+                    before.splitlines(True),
+                    source.splitlines(True),
+                    "previous",
+                    "current",
+                )
+            ),
+        }
 
 
 def metadata(key, a):

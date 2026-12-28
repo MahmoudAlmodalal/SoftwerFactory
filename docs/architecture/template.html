@@ -7,6 +7,10 @@ dialog{color:inherit;width:min(940px,94vw);max-height:91vh;border:0;border-radiu
 #options label{cursor:pointer;background:white;border:1px solid #d4dfdc;padding:10px;border-radius:10px;display:grid;grid-template-columns:26px 1fr;align-items:center}
 #options label:has(:checked){border-color:#30866f;background:#e8f6ee}#options small,#options span{grid-column:2;font-size:13px}#options input{accent-color:#126556;width:17px;height:17px;margin:0}
 .actions{position:sticky;bottom:0;background:white;border-top:1px solid #dde6e0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.primary{background:#126556;color:white;border:0}button:disabled{opacity:.45;cursor:default}header #export{background:transparent;color:white;border:1px solid #87a59f}#zip{width:100%}#choose h2{margin:0}#options span{color:#48645c}
+body{overflow-wrap:anywhere}
+#comparison.changed{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}
+#comparison>div{min-width:0}
+pre{direction:ltr;text-align:left;overflow:auto;margin:0;background:#103535;color:white;padding:12px;border-radius:8px}
 </style>
 <header><b>AgentC</b><span>مراجعة المعمارية　/　تصميم مقترح</span><button id="edit">اختيار المخططات</button><button id="export">تصدير الملاحظات ↓</button></header>
 <dialog id="choose" aria-labelledby="prompt"><div><h2 id="prompt">شو بدك تشوف من المعمارية؟</h2>
@@ -16,7 +20,11 @@ dialog{color:inherit;width:min(940px,94vw);max-height:91vh;border:0;border-radiu
 <main><aside><h3>المخططات</h3><p id="version"></p><nav></nav><select id="pick" aria-label="المخطط"></select><p id="count"></p></aside>
 <section><small id="type" dir="ltr"></small><h1 id="title"></h1>
 <div class="row"><p id="question" class="push"></p><button id="plus" aria-label="تكبير">＋</button><button id="fit">ملاءمة</button><button id="minus" aria-label="تصغير">−</button><a id="svg" target="_blank">فتح SVG ↗</a><a id="source" download>مصدر Mermaid ↓</a></div>
-<div class="canvas"><img id="diagram" alt=""></div>
+<div id="comparison">
+<div id="before" hidden><h3 id="previous"></h3><div class="canvas"><img id="old" alt=""></div></div>
+<div><h3 id="after" hidden>النسخة الحالية</h3><div class="canvas"><img id="diagram" alt=""></div></div>
+</div>
+<div id="changes" hidden><h3>تغييرات Mermaid · حذف (−) وإضافة (+)</h3><pre id="diff"></pre></div>
 <div class="pair"><div class="box risk"><h3>مخاطرة محتملة</h3><p id="risk"></p></div><div class="box"><h3>التحسين المقترح وكيف نختبره</h3><p id="improve"></p></div></div>
 <div class="box"><div class="row"><label for="decision">رأيك بهذا المخطط</label><select id="decision"><option>لم أراجعه</option><option>مناسب</option><option>طلب تعديل</option><option>أحتاج توضيحاً</option></select><span id="notice"></span></div>
 <textarea id="note" placeholder="اكتب ملاحظتك أو البديل اللي بدك تقارنه…" aria-label="ملاحظات" rows="2"></textarea>
@@ -36,7 +44,12 @@ views.forEach((v,i)=>{const b=document.createElement('button');const num=documen
 }
 rebuild();
 $('pick').onchange=()=>location.hash=$('pick').value;
-function zoom(x){scale=Math.max(1,Math.min(x,4));$('diagram').style.width=scale*100+'%';$('diagram').style.height=scale===1?'':'auto'}
+function zoom(x){
+ scale=Math.max(1,Math.min(x,4));
+ for(const image of [$('diagram'),$('old')]){
+   image.style.width=scale*100+'%';image.style.height=scale===1?'':'auto';
+ }
+}
 $('fit').onclick=()=>zoom(1);$('plus').onclick=()=>zoom(scale+.5);$('minus').onclick=()=>zoom(scale-.5);
 function count(){$('count').textContent='تمت مراجعة '+views.filter(v=>notes[v.id]?.status>0).length+' من '+views.length}
 function show(){
@@ -44,6 +57,14 @@ function show(){
  Array.from(nav.children).forEach((b,i)=>b.classList.toggle('active',views[i]===v));
  $('pick').value=v.id;for(const k of ['title','type','risk','improve','question'])$(k).textContent=v[k];
  $('diagram').alt=v.title;$('diagram').src=$('svg').href='diagrams/'+v.id+'.svg';$('source').href='diagrams/'+v.id+'.mmd';
+ $('comparison').classList.toggle('changed',!!v.previous);
+ $('before').hidden=$('after').hidden=$('changes').hidden=!v.previous;
+ if(v.previous){
+   $('previous').textContent='النسخة السابقة · '+v.previous.revision;
+   $('old').alt=v.title+' · النسخة السابقة';
+   $('old').src=v.previous.image;
+   $('diff').textContent=v.previous.diff;
+ }
  $('decision').selectedIndex=notes[current]?.status||0;$('note').value=notes[current]?.note||'';$('notice').textContent='';zoom(1);count()
 }
 function save(){notes[current]={status:$('decision').selectedIndex,note:$('note').value};count();try{localStorage.setItem(key,JSON.stringify(notes));$('notice').textContent='حُفظ محلياً'}catch{$('notice').textContent='صدّر قبل إغلاق الصفحة'}}

@@ -13,12 +13,21 @@ const hash = text => crypto.createHash('sha256').update(text).digest('hex');
     const views=JSON.parse(fs.readFileSync('views.json','utf8'));
     const zlib=require('node:zlib');
     const files={};
+    const render = async src => {
+      const svg = await page.evaluate(async src => (await mermaid.render('diagram',src)).svg, src);
+      if (!svg.includes('viewBox') || svg.includes('Syntax error')) throw Error('Invalid diagram');
+      return svg;
+    };
     for(const v of views){
       if(!/^[a-z0-9-]+$/.test(v.id))throw Error('Invalid view ID');
       const base='diagrams/'+v.id;
       const src=fs.readFileSync(base+'.mmd','utf8');
-      const svg=await page.evaluate(async src=>(await mermaid.render('diagram',src)).svg,src);
-      if(!svg.includes('viewBox')||svg.includes('Syntax error'))throw Error(v.id);
+      const svg=await render(src);
+      if (v.previous) {
+        const old = await render(v.previous.source);
+        v.previous.image = 'data:image/svg+xml;base64,' + Buffer.from(old).toString('base64');
+        delete v.previous.source;
+      }
       fs.writeFileSync(base+'.svg',svg);
       for(const [ext,content] of Object.entries({svg,mmd:src})){
         const raw=Buffer.from(content);
@@ -27,13 +36,14 @@ const hash = text => crypto.createHash('sha256').update(text).digest('hex');
       v.hash=hash(src);
     }
     const project=process.argv[3]?JSON.parse(fs.readFileSync('plan.json','utf8')).answers:null;
-    const rev=hash(JSON.stringify(project?[project,views]:views));
+    // Keep feedback tied to one generated snapshot even when answers repeat.
+    const rev=hash(JSON.stringify(project?[path.basename(process.cwd()),project,views]:views));
     if(project) fs.writeFileSync('review-manifest.json',JSON.stringify({
       revision:rev,hashes:Object.fromEntries(views.map(v=>[v.id,v.hash]))
     }));
     let template=fs.readFileSync(path.join(__dirname,'template.html'),'utf8');
     if(process.argv[3]) template=template.replace('الرسومات في هذا المثال تخصّ AgentC.','المخططات مستندة لإجابات المشروع، وبتحتاج مراجعتك.').replace('مخاطرة محتملة','نقطة للمراجعة');
-    const html=template.replace('__REV__',rev).replace('__VIEWS__',()=>JSON.stringify(views).replaceAll('<','\\u003c')).replace('__FILES__',()=>JSON.stringify(files));
+    const html=template.replace('__REV__',rev).replace('__FILES__',()=>JSON.stringify(files)).replace('__VIEWS__',()=>JSON.stringify(views).replaceAll('<','\\u003c'));
     const name=project?project.name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'):'AgentC';
     fs.writeFileSync('index.html',html.replace('<b>AgentC</b>',()=>'<b>'+name+'</b>'));
     console.log(views.length,'views',rev);
