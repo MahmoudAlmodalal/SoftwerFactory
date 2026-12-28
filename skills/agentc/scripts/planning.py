@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from pathlib import PurePosixPath
 
 
 def schedule(a):
@@ -12,7 +13,7 @@ def schedule(a):
     if not isinstance(features, list) or not features:
         raise ValueError("Provide goal or features to plan")
     backlog = {}
-    for i, raw in enumerate(features, 1):
+    for raw in features:
         f = {"title": raw} if isinstance(raw, str) else raw
         if (
             not isinstance(f, dict)
@@ -20,7 +21,9 @@ def schedule(a):
             or not f["title"].strip()
         ):
             raise ValueError("Each feature needs a title")
-        key = f.get("id", f"F{i:02d}")
+        key = f.get(
+            "id", "F-" + hashlib.sha256(f["title"].strip().encode()).hexdigest()[:12]
+        )
         deps = f.get("depends", [])
         if (
             not isinstance(key, str)
@@ -30,7 +33,21 @@ def schedule(a):
             raise ValueError("Feature ID invalid or repeated")
         if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
             raise ValueError("Use a list of dependency IDs")
+        paths = f.get("allowed_paths", [])
+        if not isinstance(paths, list) or any(
+            not isinstance(x, str)
+            or not x.strip()
+            or PurePosixPath(x).is_absolute()
+            or ".." in PurePosixPath(x).parts
+            or "\\" in x
+            or x == "."
+            for x in paths
+        ):
+            raise ValueError("Expected project relative paths")
         backlog[key] = {
+            "deferred": bool(f.get("deferred")),
+            "allowed_paths": paths,
+            "skills": f.get("skills", []),
             "id": key,
             "title": f["title"],
             "epic": f.get("epic") or a.get("goal") or a["name"],
@@ -38,6 +55,8 @@ def schedule(a):
             or (a.get("acceptance") if len(features) == 1 else None),
             "depends": deps,
         }
+    deferred = [f for f in backlog.values() if f["deferred"]]
+    backlog = {k: f for k, f in backlog.items() if not f["deferred"]}
     done = set()
     tasks = []
     wave = 0
@@ -69,6 +88,14 @@ def schedule(a):
                         "depends": previous,
                         "acceptance": f["acceptance"],
                         "status": "draft",
+                        "allowed_paths": f["allowed_paths"] if step == "build" else [],
+                        "skills": f["skills"] if step == "build" else [],
+                        "constraints": a.get("constraints"),
+                        "artifacts": {
+                            "spec": ["acceptance-reference"],
+                            "build": ["diff", "test-results"],
+                            "review": ["gate-report"],
+                        }[step],
                     }
                 )
                 previous = [tid]
@@ -76,6 +103,44 @@ def schedule(a):
     return {
         "features": sorted(backlog.values(), key=lambda f: f["wave"]),
         "tasks": tasks,
+        "deferred": deferred,
+    }
+
+
+def impact(before, after):
+    def indexed(a):
+        if not a.get("features") and not a.get("goal"):
+            return {}
+        return {
+            f["id"]: {k: v for k, v in f.items() if k != "wave"}
+            for f in schedule(a)["features"]
+        }
+
+    old, new = indexed(before), indexed(after)
+    changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    global_changes = [
+        key
+        for key in (
+            "stack",
+            "platforms",
+            "constraints",
+            "privacy",
+            "components",
+            "relations",
+            "acceptance",
+        )
+        if before.get(key) != after.get(key)
+    ]
+    if global_changes:
+        changed.update(new)
+    for k, f in new.items():
+        if changed.intersection(f["depends"]):
+            changed.add(k)
+    return {
+        "affected": sorted(changed),
+        "preserved": sorted(new.keys() - changed),
+        "contract_changes": global_changes,
+        "recheck": ["budget", "timeline", "interfaces", "tests"] if changed else [],
     }
 
 
@@ -224,6 +289,8 @@ def save(out, plan, work, previous, notes):
                 for f in board["features"]
             ],
             "",
+            "## مؤجل",
+            *[f"- {f['id']} · {f['title']}" for f in board.get("deferred", [])],
             "## أسئلة متبقية",
             *["- " + q for q in plan["questions"].values()],
         ],
@@ -246,7 +313,7 @@ def save(out, plan, work, previous, notes):
         roadmap.append(f"### {f['id']} · {f['title']}")
         roadmap.append("يعتمد على " + (", ".join(f["depends"]) or "لا شيء"))
         roadmap.extend(
-            f"- [ ] {t['id']} · {t['role']} · {t['objective']}"
+            f"- [ ] {t['id']} · {t['role']} · {t['objective']} · {t['tool'] or 'لم يحدّد'} · {t['token_ceiling'] or 'بلا تقدير'}"
             for t in board["tasks"]
             if t["feature"] == f["id"]
         )
@@ -265,6 +332,7 @@ def save(out, plan, work, previous, notes):
         lines.append("لم تظهر ملاحظات ضمن القواعد المطبقة.")
     if previous:
         old = json.loads((previous / "plan.json").read_text())["answers"]
+        data("impact.json", impact(old, a))
         changed = [k for k in sorted(set(old) | set(a)) if old.get(k) != a.get(k)]
 
         def diagrams(folder):
