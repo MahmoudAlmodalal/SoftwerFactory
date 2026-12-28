@@ -93,8 +93,8 @@
 | القضية | نطاق الاختبار | الدليل المحلي | الحالة | الدليل المتبقي |
 |---|---|---|---|---|
 | [#51](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/51) | T37 · تنفيذ مهمة واحدة داخل بيئة معزولة | [runtime](../tests/test_runtime.py) | `VERIFIED` | — |
-| [#52](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/52) | T38 · إرسال مهمة معتمدة إلى Codex | [subscription](../tests/test_subscription.py) | `LIVE_PENDING` | تشغيل اشتراك Codex |
-| [#53](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/53) | T39 · إرسال المهمة نفسها إلى Claude Code | [dispatch](../tests/test_dispatch.py) | `LIVE_PENDING` | تشغيل Claude Code وتقييم Delegate Skills |
+| [#52](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/52) | T38 · إرسال مهمة معتمدة إلى Codex | [subscription](../tests/test_subscription.py) · [runner](../tests/test_subscription_runner.py) | `LIVE_PENDING` | تشغيل اشتراك Codex |
+| [#53](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/53) | T39 · إرسال المهمة نفسها إلى Claude Code | [dispatch](../tests/test_dispatch.py) · [runner](../tests/test_subscription_runner.py) | `LIVE_PENDING` | تشغيل Claude Code وتقييم Delegate Skills |
 | [#54](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/54) | T40 · جدولة المهام المستقلة والمتعارضة | [runtime](../tests/test_runtime.py) | `VERIFIED` | — |
 | [#55](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/55) | T41 · تقييد المحاولات والتكلفة | [runtime](../tests/test_runtime.py) | `VERIFIED` | — |
 | [#56](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/56) | T42 · استئناف بعد انقطاع أو تبديل الوكيل | [runtime](../tests/test_runtime.py) | `LIVE_PENDING` | التبديل بين مضيفين حقيقيين |

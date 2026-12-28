@@ -14,6 +14,7 @@ import isolation
 import quality
 import resolver
 import subscription
+from subscription_runner import SubscriptionRunner
 from policy import Policy
 from design_gate import DecisionStore
 
@@ -346,6 +347,8 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
         raise ValueError("Expected a standalone Git repository")
     head = git(project, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
     revision = digest(json.dumps([head, plan], sort_keys=True).encode())
+    if isinstance(runner, SubscriptionRunner) and runner.revision != revision:
+        raise PermissionError("Subscription runner bound to another revision")
     state = {
         "revision": revision,
         "head": head,

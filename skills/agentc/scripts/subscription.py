@@ -8,7 +8,12 @@ import subprocess
 from pathlib import PurePosixPath
 
 COMMANDS = {
-    "codex": ("codex", "exec", "--ephemeral", "--sandbox", "read-only", "--json", "-"),
+    "codex": (
+        "codex", "exec", "--ephemeral", "--skip-git-repo-check",
+        "--ignore-user-config", "--sandbox", "read-only",
+        "--disable", "shell_tool", "--disable", "unified_exec",
+        "--disable", "multi_agent", "-c", 'web_search="disabled"', "--json", "-",
+    ),
     "claude": (
         "claude",
         "--print",
@@ -18,6 +23,8 @@ COMMANDS = {
         "",
         "--strict-mcp-config",
         "--no-session-persistence",
+        "--setting-sources",
+        "",
     ),
 }
 FIELDS = ("id", "objective", "feature", "acceptance", "constraints")
@@ -141,6 +148,7 @@ def execute(task, context, active_skills, *, project_remaining, runner):
         TypeError,
         KeyError,
         IndexError,
+        RecursionError,
         OSError,
         subprocess.SubprocessError,
     ):
@@ -150,7 +158,7 @@ def execute(task, context, active_skills, *, project_remaining, runner):
     blocked = {"status": "blocked", "tokens": tokens}
     try:
         result = json.loads(message)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return blocked
     if (
         not isinstance(result, dict)
