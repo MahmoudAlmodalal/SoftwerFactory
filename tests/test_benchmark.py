@@ -157,3 +157,37 @@ class Benchmark(unittest.TestCase):
         self.assertFalse(list(a.rglob("benchmark.py")))
         self.assertFalse(list(a.rglob("adopt.py")))
         self.cli("prepare", "menu", a, code=2)
+
+    def test_pilot_reserves_total_and_locks_baseline_before_factory(self):
+        from unittest.mock import patch
+        sys.path.insert(0, str(CLI.parent))
+        import benchmark
+
+        self.sample()
+        controls = dict(model="model-v1", tools="tools-v2", budget_cents=100, limit_seconds=100)
+        order = []
+
+        def execute(request, prompt, candidate):
+            self.assertTrue(prompt)
+            self.assertFalse((candidate / ".git").exists())
+            self.assertFalse((candidate / "marker").exists())
+            (candidate / "marker").touch()
+            order.append(request["arm"])
+            return self.data[request["arm"]][request["case"]]
+
+        def attest(request, candidate, run):
+            self.assertTrue((candidate / "marker").exists())
+            return "receipt-" + run["run"]
+
+        with patch.object(benchmark, "verify", return_value={"suite": benchmark.SUITE}) as verify:
+            proposal = verify()
+            with self.assertRaises(ValueError):
+                benchmark.pilot(proposal, controls, 999, lambda _: "ok", execute, attest)
+            with self.assertRaises(PermissionError):
+                benchmark.pilot(proposal, controls, 1000, lambda _: None, execute, attest)
+            self.assertFalse(order)
+            result = benchmark.pilot(proposal, controls, 1000, lambda _: "ok", execute, attest)
+            self.assertEqual(order, ["baseline"] * 5 + ["agentc"] * 5)
+            self.assertEqual(len(result["evaluations"]), 10)
+            with self.assertRaises(ValueError):
+                benchmark.pilot(proposal, controls, 1000, lambda _: "ok", execute, lambda *_: None)

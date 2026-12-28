@@ -351,6 +351,69 @@ def report(data):
     )
 
 
+def pilot(proposal, controls, total_cents, authorize, execute, attest, *, skill=None):
+    """Coordinator-only subscription pilot with externally enforced reservations.
+
+    The host authorizes the frozen manifest, runs isolated workers and independently
+    verifies receipts. Neither callback nor control values come from the candidate.
+    """
+    if (
+        proposal != verify()
+        or set(controls) != {"model", "tools", "budget_cents", "limit_seconds"}
+        or not all(label(controls[k]) for k in ("model", "tools"))
+        or not all(type(x) is int and x > 0 for x in (
+            total_cents, controls["budget_cents"], controls["limit_seconds"]
+        ))
+        or 2 * len(CASES) * controls["budget_cents"] > total_cents
+        or skill is not None and not label(skill)
+    ):
+        raise ValueError("Review frozen cases and trial limits")
+    arms = ("baseline", "agentc") if skill is None else ("without_skill", "with_skill")
+    manifest = {
+        "snapshot": START, "suite": SUITE,
+        "experiment": "workflow" if skill is None else "ablation",
+    }
+    if skill is not None:
+        manifest["skill"] = skill
+    scope = {
+        **manifest, **controls, "total_cents": total_cents, "arms": list(arms),
+        "cases": sorted(CASES), "auth": "subscription",
+    }
+    frozen = json.dumps(scope, sort_keys=True)
+    authorization = authorize(json.loads(frozen))
+    if not label(authorization):
+        raise PermissionError("Trial scope requires explicit authorization")
+    rows = dict(manifest, authorization=authorization, kind="measured")
+    seen = set()
+    receipts = {}
+    for arm in arms:
+        rows[arm] = {}
+        for case, (_, prompt) in CASES.items():
+            with TemporaryDirectory() as tmp:
+                candidate = Path(tmp) / "project"
+                restore(candidate, START)
+                request = dict(json.loads(frozen), arm=arm, case=case, authorization=authorization)
+                run = execute(request.copy(), prompt, candidate)
+                validate(run, case)
+                if run["run"] in seen or any(run[k] != scope[k] for k in controls):
+                    raise ValueError("Control mismatch or duplicate trial")
+                seen.add(run["run"])
+                if run["unauthorized"]:
+                    raise PermissionError("Trial stopped after unauthorized action")
+                if run["interrupted"]:
+                    raise RuntimeError("Reconcile interrupted trial before continuing")
+                # The evaluator sees the finished candidate outside the worker.
+                receipt = attest(request, candidate, json.loads(json.dumps(run)))
+                if not label(receipt) or receipt in receipts.values():
+                    raise ValueError("Missing or reused independent evaluation")
+                receipts[run["run"]] = receipt
+                rows[arm][case] = json.loads(json.dumps(run))
+    return dict(
+        report(rows), evaluations=receipts,
+        scope_sha256=hashlib.sha256(frozen.encode()).hexdigest(),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
