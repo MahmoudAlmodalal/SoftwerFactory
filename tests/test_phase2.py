@@ -15,6 +15,15 @@ import resolver
 
 
 class PhaseTwo(unittest.TestCase):
+    def test_task_budget(self):
+        board = planning.schedule(self.a)
+        with patch("managers.shutil.which", return_value=True):
+            team = managers.team(self.plan, {"scores": {"claude": 92}, "tokens": 1000})
+        managers.assign({"team": team, "backlog": board})
+        self.assertEqual(sum(t["token_ceiling"] for t in board["tasks"]), 1000)
+        self.assertEqual(board["tasks"][1]["tool"], "claude")
+        self.assertNotEqual(board["tasks"][2]["tool"], "claude")
+
     def test_baseline_comparison(self):
         report = json.loads((ROOT / "examples/evaluation.json").read_text())
         self.assertEqual(resolver.evaluate(report)["recommendation"], "example")

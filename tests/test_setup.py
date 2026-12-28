@@ -60,6 +60,31 @@ class Setup(unittest.TestCase):
         self.assertEqual(extra.read_text(), "owned by client")
         self.assertFalse((self.hosts[0] / "notes").exists())
 
+    def test_extra_runtime_content_blocks_doctor_and_upgrade(self):
+        self.invoke("--apply")
+        snapshot = self.hosts[0].resolve().parents[1]
+        for name in ("skills/agentc/scripts/yaml.py", "packs/addition/manifest.yaml"):
+            with self.subTest(name=name):
+                extra = snapshot / name
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                extra.write_text("local changes")
+                report = json.loads(self.invoke("doctor", success=False))
+                self.assertFalse(report["matches_source"])
+                self.assertTrue(report["modified"])
+                self.invoke("upgrade", "--apply", success=False)
+                self.assertEqual(extra.read_text(), "local changes")
+                extra.unlink()
+
+    def test_modified_receipt_cannot_authorize_changes(self):
+        self.invoke("--apply")
+        snapshot = self.hosts[0].resolve().parents[1]
+        receipt = snapshot / "receipt.json"
+        receipt.write_bytes(receipt.read_bytes() + b" ")
+        self.invoke("doctor", success=False)
+        self.invoke("upgrade", "--apply", success=False)
+        self.invoke("uninstall", "--apply", success=False)
+        self.assertTrue((self.hosts[0] / "SKILL.md").is_file())
+
     def test_shared_snapshot_can_resume_across_hosts_without_renderer(self):
         self.invoke("install", "--apply")
         self.invoke("doctor")

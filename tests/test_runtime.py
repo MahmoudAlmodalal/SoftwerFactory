@@ -9,11 +9,15 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills/agentc/scripts"
 sys.path.insert(0, str(SCRIPTS))
 from policy import Policy
+from design_gate import DecisionStore, fingerprint
 
 
 def task(key, path, code=None):
     return {
         "id": key,
+        "views": {"overview":"v1"},
+        "scope": [path],
+        "acceptance": ["write artifact"],
         "paths": [path],
         "budget": 4,
         "attempts": [
@@ -47,6 +51,9 @@ class RuntimeTest(unittest.TestCase):
         )
         self.gate = Policy(root / "store", self.repo)
         self.gate.configure("owner", "1")
+        self.design=DecisionStore(self.gate)
+        self.design.review("dev","reviewer","overview","v1","proof","options","verified")
+        self.design.decide("owner","overview","v1","approve")
         self.file = root / "manifest.json"
         self.plan = {
             "id": "demo",
@@ -78,8 +85,37 @@ class RuntimeTest(unittest.TestCase):
 
     def approve(self):
         preview = self.call("plan")
+        for item in self.plan["tasks"]:
+            self.design.authorize("owner",item["id"],item)
         self.gate.approve("owner", "run", "demo", preview["revision"])
         return preview
+
+    def test_authorizations(self):
+        item=self.plan["tasks"][0]
+        self.approve()
+        self.gate.revoke("owner","task","X",fingerprint(item))
+        self.assertEqual(self.call("run")["status"],"blocked")
+        self.design.authorize("owner","X",item)
+        self.design.decide("owner","overview","v1","defer")
+        self.assertEqual(self.call("resume")["status"],"blocked")
+        self.assertEqual(self.call("status")["used"],0)
+
+    def test_ancestors(self):
+        self.plan["tasks"] += [
+            dict(task("Y","y","open('y','w').write(open('x').read())"),depends=["X"]),
+            dict(task("Z","z","assert open('x').read()==open('y').read()=='done';open('z','w').write('ok')"),depends=["X","Y"])]
+        self.approve()
+        result=self.call("run")["tasks"]
+        self.assertEqual(result["Z"]["status"],"passed",result)
+        self.assertEqual(result["Z"]["history"][0]["files"],["z"])
+
+    def test_conflict(self):
+        self.plan["tasks"] += [
+            task("Y","x","open('x','w').write('other')"),
+            dict(task("Z","z"),depends=["X","Y"])]
+        self.approve()
+        result=self.call("run")["tasks"]
+        self.assertEqual(result["Z"]["status"],"blocked",result)
 
     def test_scope(self):
         self.assertEqual(self.approve()["ready"], ["X"])

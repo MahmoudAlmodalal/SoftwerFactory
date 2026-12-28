@@ -1,0 +1,168 @@
+[
+  {
+    "id": "SLOTS-spec",
+    "feature": "SLOTS",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — عرض المواعيد المتاحة",
+    "depends": [],
+    "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "SLOTS-build",
+    "feature": "SLOTS",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — عرض المواعيد المتاحة",
+    "depends": [
+      "SLOTS-spec"
+    ],
+    "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "SLOTS-review",
+    "feature": "SLOTS",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — عرض المواعيد المتاحة",
+    "depends": [
+      "SLOTS-build"
+    ],
+    "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
+    "status": "draft",
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "BOOK-spec",
+    "feature": "BOOK",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — حجز موعد",
+    "depends": [
+      "SLOTS-review"
+    ],
+    "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "BOOK-build",
+    "feature": "BOOK",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — حجز موعد",
+    "depends": [
+      "BOOK-spec"
+    ],
+    "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "BOOK-review",
+    "feature": "BOOK",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — حجز موعد",
+    "depends": [
+      "BOOK-build"
+    ],
+    "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
+    "status": "draft",
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "NOTIFY-spec",
+    "feature": "NOTIFY",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — إعادة محاولة إرسال التذكير عند فشل الخدمة",
+    "depends": [
+      "BOOK-review"
+    ],
+    "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "NOTIFY-build",
+    "feature": "NOTIFY",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — إعادة محاولة إرسال التذكير عند فشل الخدمة",
+    "depends": [
+      "NOTIFY-spec"
+    ],
+    "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "NOTIFY-review",
+    "feature": "NOTIFY",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — إعادة محاولة إرسال التذكير عند فشل الخدمة",
+    "depends": [
+      "NOTIFY-build"
+    ],
+    "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
+    "status": "draft",
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "CANCEL-spec",
+    "feature": "CANCEL",
+    "role": "Planner",
+    "objective": "حدّد اختبارات قبول مستقلة — إلغاء الحجز",
+    "depends": [
+      "BOOK-review"
+    ],
+    "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "CANCEL-build",
+    "feature": "CANCEL",
+    "role": "Developer",
+    "objective": "نفّذ الميزة واختبارات الوحدة — إلغاء الحجز",
+    "depends": [
+      "CANCEL-spec"
+    ],
+    "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+    "status": "draft",
+    "tool": "codex",
+    "session": "isolated",
+    "token_ceiling": 2500
+  },
+  {
+    "id": "CANCEL-review",
+    "feature": "CANCEL",
+    "role": "Reviewer",
+    "objective": "راجع المتطلبات والكود وأدلة القبول — إلغاء الحجز",
+    "depends": [
+      "CANCEL-build"
+    ],
+    "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
+    "status": "draft",
+    "tool": "claude",
+    "session": "independent",
+    "token_ceiling": 2500
+  }
+]

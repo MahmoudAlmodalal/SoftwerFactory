@@ -346,50 +346,50 @@
         {
           "id": "grilling",
           "responsibility": "مقابلة المتطلبات",
-          "status": "needs-review",
-          "sha256": "224a7da8352bca075e4e6df85a008aff9d55ded1b28d71502043695ceae48a28"
+          "sha256": "224a7da8352bca075e4e6df85a008aff9d55ded1b28d71502043695ceae48a28",
+          "status": "needs-review"
         },
         {
           "id": "to-spec",
           "responsibility": "صياغة المواصفات",
-          "status": "needs-review",
-          "sha256": "5674e06f27496ca3f1de72de8619061f675bd64154ca39e0827902d54597b686"
+          "sha256": "5674e06f27496ca3f1de72de8619061f675bd64154ca39e0827902d54597b686",
+          "status": "needs-review"
         },
         {
           "id": "codebase-design",
           "responsibility": "تصميم حدود الوحدات",
-          "status": "needs-review",
-          "sha256": "d31c8b1c5a90b952e87fdec033f0027356859347fdc03a8ea04d8a87ede51261"
+          "sha256": "d31c8b1c5a90b952e87fdec033f0027356859347fdc03a8ea04d8a87ede51261",
+          "status": "needs-review"
         },
         {
           "id": "ui-ux-pro-max",
           "responsibility": "تصميم الواجهات",
-          "status": "needs-review",
-          "sha256": "29f25c176922039f4a08a3a318fbc6f8bbaee824d0cea23e945b29edf53fd1a6"
+          "sha256": "29f25c176922039f4a08a3a318fbc6f8bbaee824d0cea23e945b29edf53fd1a6",
+          "status": "needs-review"
         },
         {
           "id": "react-best-practices",
           "responsibility": "تطوير React",
-          "status": "needs-review",
-          "sha256": "190797a1e741f9f16debd64e30258ea469953ab0ee3ebf75ad20c9348011d8ab"
+          "sha256": "190797a1e741f9f16debd64e30258ea469953ab0ee3ebf75ad20c9348011d8ab",
+          "status": "needs-review"
         },
         {
           "id": "django-package-per-layer",
           "responsibility": "تنظيم وحدات Django",
-          "status": "needs-review",
-          "sha256": "2d442f26ac99aa1a94cfa774a37f1d8da3d00f19a702702e0aa2dd78a562da90"
+          "sha256": "2d442f26ac99aa1a94cfa774a37f1d8da3d00f19a702702e0aa2dd78a562da90",
+          "status": "needs-review"
         },
         {
           "id": "supabase-postgres-best-practices",
           "responsibility": "تحسين PostgreSQL",
-          "status": "needs-review",
-          "sha256": "13899f801dfa4d326ad70ef82b0221386c8462cc3539b087d5acd90de333bf96"
+          "sha256": "13899f801dfa4d326ad70ef82b0221386c8462cc3539b087d5acd90de333bf96",
+          "status": "needs-review"
         },
         {
           "id": "tdd",
           "responsibility": "تطوير بالاختبارات",
-          "status": "needs-review",
-          "sha256": "bc34c40fa78accf21b0ea518124bfe379ed76dbf9f069f88a0f195797ad938ad"
+          "sha256": "bc34c40fa78accf21b0ea518124bfe379ed76dbf9f069f88a0f195797ad938ad",
+          "status": "needs-review"
         },
         {
           "id": "security-audit-skill",
@@ -399,13 +399,30 @@
         {
           "id": "domain-modeling",
           "responsibility": "توثيق مصطلحات المجال",
-          "status": "needs-review",
-          "sha256": "db67f4112eaa4590703d506f8f942212535f8b33470ce90b9e2e2db278c5ae7b"
+          "sha256": "db67f4112eaa4590703d506f8f942212535f8b33470ce90b9e2e2db278c5ae7b",
+          "status": "needs-review"
         },
         {
           "id": "web-design-guidelines",
           "responsibility": "مراجعة الوصول للويب",
           "status": "not-found"
+        }
+      ],
+      "alternatives": [
+        {
+          "id": "grill-me",
+          "sha256": "fd439d7846faef7b6177e508f0b72bdb04def9a220dcf14880a59556f77476db",
+          "status": "needs-review"
+        },
+        {
+          "id": "design",
+          "sha256": "4cf928aad7c052ab8e35b11b27dc51634d0dfee012b8c2ec411dbd6805cfbb02",
+          "status": "needs-review"
+        },
+        {
+          "id": "review-security",
+          "sha256": "5d104ffff36915a1f4e8498291689184c17bb141bd123e8a697874b687771d20",
+          "status": "needs-review"
         }
       ],
       "local_gap_candidates": {
@@ -609,7 +626,10 @@
           "objective": "حدّد اختبارات قبول مستقلة — عرض المواعيد المتاحة",
           "depends": [],
           "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "SLOTS-build",
@@ -620,7 +640,10 @@
             "SLOTS-spec"
           ],
           "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "SLOTS-review",
@@ -631,7 +654,10 @@
             "SLOTS-build"
           ],
           "acceptance": "لا تظهر المواعيد المحجوزة ضمن نتائج البحث.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "claude",
+          "session": "independent",
+          "token_ceiling": 2500
         },
         {
           "id": "BOOK-spec",
@@ -642,7 +668,10 @@
             "SLOTS-review"
           ],
           "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "BOOK-build",
@@ -653,7 +682,10 @@
             "BOOK-spec"
           ],
           "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "BOOK-review",
@@ -664,7 +696,10 @@
             "BOOK-build"
           ],
           "acceptance": "عند طلبين متزامنين للموعد نفسه يتأكد حجز واحد فقط.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "claude",
+          "session": "independent",
+          "token_ceiling": 2500
         },
         {
           "id": "NOTIFY-spec",
@@ -675,7 +710,10 @@
             "BOOK-review"
           ],
           "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "NOTIFY-build",
@@ -686,7 +724,10 @@
             "NOTIFY-spec"
           ],
           "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "NOTIFY-review",
@@ -697,7 +738,10 @@
             "NOTIFY-build"
           ],
           "acceptance": "لا تصل أكثر من رسالة واحدة بعد استعادة الاتصال.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "claude",
+          "session": "independent",
+          "token_ceiling": 2500
         },
         {
           "id": "CANCEL-spec",
@@ -708,7 +752,10 @@
             "BOOK-review"
           ],
           "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "CANCEL-build",
@@ -719,7 +766,10 @@
             "CANCEL-spec"
           ],
           "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "codex",
+          "session": "isolated",
+          "token_ceiling": 2500
         },
         {
           "id": "CANCEL-review",
@@ -730,12 +780,15 @@
             "CANCEL-build"
           ],
           "acceptance": "يمكن لصاحب الحجز فقط إلغاؤه ويعود الموعد متاحاً.",
-          "status": "draft"
+          "status": "draft",
+          "tool": "claude",
+          "session": "independent",
+          "token_ceiling": 2500
         }
       ]
     },
     "findings": []
   },
-  "gallery": "/home/mahmoud/Desktop/agentc/examples/.agentc/discovery/revision-48mo0rfx/index.html",
-  "revision": "/home/mahmoud/Desktop/agentc/examples/.agentc/discovery/revision-48mo0rfx"
+  "gallery": "/home/mahmoud/Desktop/agentc/examples/.agentc/discovery/revision-dvvo4i_0/index.html",
+  "revision": "/home/mahmoud/Desktop/agentc/examples/.agentc/discovery/revision-dvvo4i_0"
 }

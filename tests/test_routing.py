@@ -159,20 +159,20 @@ for line in sys.stdin:
         }
         candidates = [
             dict(
-                base, kind="MCP", scopes=["ticket:read", "ticket:write"], context_cost=1
+                base, id="broad", kind="MCP", scopes=["ticket:read", "ticket:write"], context_cost=1
             ),
-            dict(base, kind="CLI", context_cost=20),
-            dict(base, kind="API"),
+            dict(base, id="local", kind="CLI", context_cost=20),
+            dict(base, id="reader", kind="API"),
         ]
         calls = []
 
-        def deny(kind, operation):
-            calls.append((kind, operation))
+        def deny(connector, operation):
+            calls.append((connector["id"], operation))
             raise PermissionError("Scope denied")
 
         with self.assertRaises(PermissionError):
             managers.dispatch(op, candidates, deny)
-        self.assertEqual(calls, [("API", op)])
+        self.assertEqual(calls, [("reader", op)])
         for mismatch in (
             {"project": "other"},
             {"task": "other"},
@@ -183,6 +183,19 @@ for line in sys.stdin:
             with self.assertRaises(PermissionError):
                 managers.dispatch(op, [dict(candidates[-1], **mismatch)], deny)
         self.assertEqual(len(calls), 1)
+
+    def test_dispatch_binds_exact_server_and_scoped_grant(self):
+        op = {"project": "client", "task": "triage", "scope": "ticket:read"}
+        server = dict(kind="MCP", project="client", task="triage", scopes=["ticket:read"],
+                      connected=True, authorized=True, context_cost=5, reliability=1)
+        candidates = [dict(server, id="other", project="unrelated", context_cost=1),
+                      dict(server, id="client-server", secret="private")]
+        selected = managers.dispatch(op, candidates, lambda connector, operation: connector)
+        self.assertEqual(selected, {"id": "client-server", "kind": "MCP",
+                                    "project": "client", "task": "triage", "scopes": ["ticket:read"]})
+        candidates[0]["id"] = "client-server"
+        with self.assertRaises(ValueError):
+            managers.choose_connector(op, candidates)
 
     def test_cli_config_is_not_authorization(self):
         (self.home / "codex").touch(mode=0o700)

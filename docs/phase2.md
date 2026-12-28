@@ -34,6 +34,8 @@ python3 skills/agentc/scripts/agentc.py --project examples --feedback review.jso
 
 ## البحث والتقييم والتثبيت
 
+يمكن تمرير درجات قياس سابقة من ٠ إلى ١٠٠ عبر `routing.scores` لترتيب الأدوات المتاحة. عند التعادل يطبق ترتيب القائمة المسموحة. يقسم المخطط سقف التوكنز بالتساوي بين المهام مع توزيع الباقي على أول المهام، دون حجز أو إنفاق فعلي.
+
 ```bash
 python3 skills/agentc/scripts/agentc.py --search react
 python3 skills/agentc/scripts/agentc.py --search flutter --online
