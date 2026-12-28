@@ -60,6 +60,10 @@ export AGENTC_CHROMIUM=/path/to/chromium
 
 يوضح [دليل تسليم التعديل](docs/handoff.md) ربط [ضوابط التشغيل](docs/guard.md) ومراجعة التعديل بطلب الدمج وفحوص نسخة Git المرشحة. اختبر هذا المسار محلياً دون اتصال بالحسابات عبر `python3 -B -m unittest discover -s tests -p test_handoff.py`.
 
+## النشر التجريبي والاستعادة
+
+جرّب `./agentc release rehearse` على Linux لاختبار تثبيت إصدارين واستعادة SQLite واستئناف عملية انقطع ردّها والتراجع بعد عطل. تُستخدم بيانات مؤقتة فقط. يشرح [دليل التشغيل](docs/operations.md) فحص الحزمة وتجهيز مرشح الإصدار ومراقبة الهدف المحلي.
+
 ## Local verification and release review
 
 Start with [setup and recovery](docs/setup.md). The Linux tests require the

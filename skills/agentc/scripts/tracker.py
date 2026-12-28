@@ -551,6 +551,13 @@ class Tracker:
             raise Blocked("Stale merge candidate")
         return {"head": head, "base": base, "candidate": sha}
 
+    def release_candidate(self, task):
+        record = self._open(task)
+        if (record.get("kind"), record.get("branch"), record.get("base")) != (
+                "release", "staging", "main"):
+            raise Blocked("Expected an open staging-to-main release")
+        return self.candidate(task)
+
     def publish(self, task, report, policy, acceptance):
         """Trusted operator only. Publish a verified evaluator receipt."""
         version = self.candidate(task)

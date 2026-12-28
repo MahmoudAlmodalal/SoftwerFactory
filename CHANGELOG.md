@@ -4,6 +4,10 @@
 
 This review stack starts from `2b28706`. No release has been published.
 
+- Added local static deployment with verified disk readback, restart-safe
+  merge receipts, approved SQLite snapshot rehearsals, scoped incident sync
+  and `agentc release` checks. Existing SQLite-only targets need an approved
+  restore to materialize their active directory. See docs/operations.md.
 - Added a pinned guard launcher, reviewed GitHub submissions, isolated Git
   candidate evaluation and an operator handoff with opt-in check publication.
   The broker upgrades its ledger to v2. Existing balances survive, while

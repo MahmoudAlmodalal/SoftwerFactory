@@ -249,6 +249,9 @@ def generate(folder, plan, previous=None):
 
 
 def main():
+    if sys.argv[1:2] == ["release"]:
+        from operations import cli
+        return cli(sys.argv[2:])
     if sys.argv[1:2] == ["broker"]:
         from broker import cli
         return cli(sys.argv[2:])
