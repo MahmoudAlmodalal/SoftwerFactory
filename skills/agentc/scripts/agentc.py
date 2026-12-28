@@ -249,6 +249,9 @@ def generate(folder, plan, previous=None):
 
 
 def main():
+    if sys.argv[1:2] == ["broker"]:
+        from broker import cli
+        return cli(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--input", help="JSON answers file, or - for stdin")

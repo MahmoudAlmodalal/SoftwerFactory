@@ -1,5 +1,6 @@
 """Single-writer GitHub workflow. Keep task state in operator-owned storage."""
 
+import base64
 import hashlib
 import json
 import re
@@ -81,6 +82,17 @@ class GitHub:
             if not allowed:
                 raise PermissionError("Operation is outside tracker scope")
         endpoint = f"repos/{self.repo}/{path}"
+        if method == "GET" and path.endswith("/check-runs"):
+            runs = []
+            page = 1
+            while True:
+                batch = self._call(method, f"{endpoint}?per_page=100&page={page}", None)
+                runs.extend(batch["check_runs"])
+                if len(runs) == batch["total_count"]:
+                    return {"total_count": len(runs), "check_runs": runs}
+                if not batch["check_runs"] or len(runs) > batch["total_count"]:
+                    raise Blocked("Check runs changed during pagination")
+                page += 1
         if path in {"issues?state=all", "pulls?state=all"} or path.endswith("/reviews"):
             rows = []
             separator = "&" if "?" in path else "?"
@@ -95,6 +107,29 @@ class GitHub:
                 page += 1
         return self._call(method, endpoint, data)
 
+    def create_commit(self, branch, expected_head, message, additions):
+        """Append a single commit atomically, only to a regular task branch."""
+        if (not re.fullmatch(r"(feat|fix|test|chore|refactor|docs)/[A-Za-z][A-Za-z0-9_-]{0,48}", branch)
+                or not re.fullmatch(r"[a-f0-9]{40}", expected_head)
+                or not additions or not all(_safe_path(p) for p in additions)):
+            raise PermissionError("Invalid task commit")
+        query = """mutation($input: CreateCommitOnBranchInput!) {
+          createCommitOnBranch(input: $input) { commit { oid } }
+        }"""
+        data = {
+            "branch": {"repositoryNameWithOwner": self.repo, "branchName": branch},
+            "expectedHeadOid": expected_head,
+            "message": {"headline": message},
+            "fileChanges": {"additions": [
+                {"path": p, "contents": base64.b64encode(blob).decode("ascii")}
+                for p, blob in sorted(additions.items())
+            ]},
+        }
+        result = self._call("POST", "graphql", {"query": query, "variables": {"input": data}})
+        if result.get("errors"):
+            raise Blocked("GitHub rejected the commit")
+        return result["data"]["createCommitOnBranch"]["commit"]["oid"]
+
     def attach(self, node):
         # Projects V2 returns the existing item if the content was already added.
         query = """mutation($project: ID!, $content: ID!) {
@@ -108,6 +143,49 @@ class GitHub:
             {"query": query, "variables": {"project": self.project, "content": node}},
         )
         return result["data"]["addProjectV2ItemById"]["item"]["id"]
+
+
+def _safe_path(path):
+    return (isinstance(path, str) and bool(re.fullmatch(r"[\w./-]+", path))
+            and not set(path.lower().split("/")) & {"", ".", "..", ".git", ".agentc-data"})
+
+
+def _candidate_tree(project, head, entry, allowed_paths):
+    """Reconstruct the reviewed Git tree without using a project index or hooks."""
+    patch = Path(entry["patch"]).read_bytes()
+    digest = hashlib.sha256(patch).hexdigest()
+    if not patch or digest != entry["sha256"] or not re.fullmatch("[a-f0-9]{40}", head):
+        raise Blocked("Missing or changed patch")
+    if not isinstance(allowed_paths, (list, tuple, set)) or not all(
+            _safe_path(p) for p in allowed_paths):
+        raise Blocked("Expected explicit file paths")
+    with tempfile.TemporaryDirectory() as tmp:
+        def git(*args, data=None):
+            return subprocess.run(
+                ["git", "-c", "core.hooksPath=/dev/null", *args],
+                cwd=tmp, input=data, capture_output=True, check=True, timeout=30,
+                env={"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
+                     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "file",
+                     "GIT_NO_REPLACE_OBJECTS": "1"},
+            ).stdout
+
+        git("clone", "--bare", "--no-local", "--depth=1", "--single-branch",
+            str(Path(project).resolve(strict=True)), ".")
+        if git("rev-parse", "HEAD").decode().strip() != head:
+            raise Blocked("Local HEAD changed")
+        git("read-tree", head)
+        git("apply", "--cached", "--whitespace=nowarn", "-", data=patch)
+        names = git("diff", "--cached", "--no-renames", "--name-only", "-z", head).decode().split("\0")[:-1]
+        if not names or sorted(names) != sorted(entry["files"]) or set(names) - set(allowed_paths):
+            raise Blocked("Patch does not match approved files")
+        changes = {}
+        for name in names:
+            mode = git("ls-files", "-s", "--", name).split()
+            previous = git("ls-tree", head, "--", name).split()
+            if not mode or mode[0] != b"100644" or (previous and previous[0] != mode[0]):
+                raise Blocked("Only regular non-executable additions and edits are supported")
+            changes[name] = git("cat-file", "blob", mode[1].decode())
+        return git("write-tree").decode().strip(), changes
 
 
 def _one(matches):
@@ -263,8 +341,70 @@ class Tracker:
         record["started"] = True
         return self._save(record)
 
+    def submit(self, task, *, project, state, allowed_paths, scope, evidence, risks, missing):
+        """Publish a trusted reviewed runtime receipt, reconciling lost responses."""
+        record = self._open(task)
+        if (not record.get("started") or record["base"] != "staging"
+                or record["origin"] != state["head"] or record.get("merged")):
+            raise Blocked("Expected an active task at its reviewed staging origin")
+        if not all(x.strip() for x in (scope, evidence, risks, missing)):
+            raise ValueError("Complete every PR section")
+        row = state["tasks"][task]
+        if row["status"] != "passed" or not row["history"]:
+            raise Blocked("Independent review required")
+        entry = row["history"][-1]
+        if entry["status"] != "review":
+            raise Blocked("Expected a reviewed subscription proposal")
+        try:
+            tree, changes = _candidate_tree(project, state["head"], entry, allowed_paths)
+        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+            raise Blocked("Cannot reproduce the approved tree") from exc
+        message = f"{record['kind']}: implement {task} #{record['issue']} ({entry['sha256']})"
+        intent = dict(tree=tree, digest=entry["sha256"], revision=state["revision"])
+        old = record.get("submission")
+        if old and old != intent:
+            raise Blocked("Submission intent changed")
+        branch = record["branch"]
+        origin = record["origin"]
+        head = self._tip(branch)
+        issue = self.api.request("GET", f"issues/{record['issue']}")
+        body = issue.get("body") or ""
+        if (issue["state"] != "open" or self._tip("staging") != origin
+                or "pull_request" in issue or issue["number"] != record["issue"]
+                or not (body.startswith(f"<!-- agentc:{task} -->")
+                        or f"<!-- AgentC {task} -->" in body.splitlines())):
+            raise Blocked("Issue or staging changed")
+        if not old:
+            if head != origin or "pr" in record:
+                raise Blocked("Existing work on task branch")
+            record["submission"] = intent
+            self._save(record)
+        if head == origin:
+            if "submitted_head" in record:
+                raise Blocked("Task branch was reset")
+            head = self.api.create_commit(branch, origin, message, changes)
+        commit = self._commit(head)
+        if (commit["tree"]["sha"] != tree or commit["message"].rstrip() != message
+                or [x["sha"] for x in commit["parents"]] != [origin]
+                or record.get("submitted_head", head) != head or self._tip(branch) != head):
+            raise Blocked("Remote commit does not match reviewed submission")
+        record["submitted_head"] = head
+        self._save(record)
+        return self.pull(task, record["kind"], scope=scope, evidence=evidence,
+                         risks=risks, missing=missing)
+
+    def submitted_head(self, task, digest):
+        """Recover the reviewed branch binding without publishing anything."""
+        record = self._load(task)
+        if (record.get("submission", {}).get("digest") != digest
+                or not record.get("submitted_head")):
+            raise Blocked("No matching submission")
+        return record["submitted_head"]
+
     def _check_commits(self, record):
         head = self._tip(record["branch"])
+        if "submission" in record and record.get("submitted_head") != head:
+            raise Blocked("Submitted branch changed")
         diff = self.api.request("GET", f"compare/{record['origin']}...{head}")
         if (
             diff["behind_by"]
@@ -330,6 +470,12 @@ class Tracker:
         return self._save(record)
 
     def _binding(self, record, pr):
+        if "submission" in record and (
+            not record.get("submitted_head") or record["submitted_head"] != pr["head"]["sha"]
+            or f"Refs #{record['issue']}" not in (pr.get("body") or "").splitlines()
+            or not pr["body"].startswith(f"<!-- agentc:{record['task']}:{record['kind']} -->")
+        ):
+            raise Blocked("Pull request no longer matches reviewed submission")
         if (pr["head"]["ref"], pr["base"]["ref"], pr["head"]["repo"]["full_name"]) != (
             record["branch"],
             record["base"],

@@ -14,6 +14,8 @@ import isolation
 import quality
 import resolver
 import subscription
+from subscription_runner import SubscriptionRunner
+from broker import LocalBroker
 from policy import Policy
 from design_gate import DecisionStore
 
@@ -232,6 +234,8 @@ def execute(gate, project, head, task, attempt, base, control, dependencies,
             if attempt["worker"] in subscription.COMMANDS:
                 proposal = propose(task, attempt, work, runner, active_skills, project)
                 result = {"status": proposal["status"], "tokens": proposal["tokens"]}
+                if "reservation" in proposal:
+                    result["reservation"] = proposal["reservation"]
                 if proposal["status"] == "review":
                     proposal_path = root / "proposal.diff"
                     proposal_path.write_text(proposal["patch"])
@@ -338,7 +342,70 @@ def schedule(plan, tasks, state, allow_retry):
     return ready
 
 
-def runtime(args, *, runner=None, active_skills=None, review=None):
+def select_host(broker, row, task):
+    """Advance only past a verified exhausted subscription, before sending any work."""
+    choices = task["attempts"][:3]
+    while len(row["history"]) < len(choices):
+        n = len(row["history"])
+        attempt = choices[n]
+        reason = broker.preflight(attempt["worker"], attempt["cost"])
+        if reason == "ready":
+            return {"allowed": True}
+        if reason != "exhausted" or n + 1 == len(choices):
+            return {"allowed": False, "reason": reason}
+        row["history"].append(dict(worker=attempt["worker"], status="exhausted",
+                                   cost=0, review_cost=0, tokens=0))
+    return {"allowed": False, "reason": "attempt limit"}
+
+
+def sync_ledger(broker, state, *, recover=False):
+    """The JSON checkpoint mirrors reservations, never charges a second time."""
+    report = broker.status()
+    rows = state["tasks"]
+    state["used"] = report["budget"]["spent"] + report["budget"]["held"]
+    for row in rows.values():
+        row["used"] = 0
+    changed = False
+    for item in report["reservations"]:
+        row = rows.get(item["task"])
+        if row is None:
+            continue
+        row["used"] += item["spent"] + item["held"]
+        if item["revision"] != state["revision"] or item["attempt"] != len(row["history"]):
+            continue
+        entry = row["history"][-1]
+        entry["reservation"] = item["id"]
+        if item["outcome"] == "reconciled" and row["status"] == "unknown":
+            row["status"] = "blocked"
+            entry.update(status="blocked", tokens=item["spent"], diagnosis="usage reconciled")
+        elif recover and item["state"] == "running" and row["status"] == "unknown":
+            broker.settle(item["id"], "unknown", None)
+        elif recover and item["state"] == "reserved" and row["status"] == "unknown":
+            changed |= broker.release(item["id"])
+        elif recover and item["state"] == "review" and row["status"] in (
+                "blocked", "infrastructure", "unknown", "cancelled"):
+            broker.abandon_review(item["id"])
+            changed = True
+        elif item["state"] == "released" and row["status"] == "unknown":
+            row["status"] = "blocked"
+            entry.update(status="blocked", tokens=0, diagnosis="reservation not consumed")
+        elif item["state"] == "settled" and item["outcome"] in ("blocked", "candidate_lost"):
+            if row["status"] == "unknown":
+                row["status"] = "blocked"
+                entry.update(status="blocked", tokens=item["spent"], diagnosis=item["outcome"])
+        elif item["state"] == "unknown":
+            row["status"] = "unknown"
+    if changed:
+        sync_ledger(broker, state)
+
+
+def runtime(args, *, runner=None, active_skills=None, review=None, broker=None):
+    if broker is not None:
+        if runner is not None:
+            raise ValueError("Choose a broker or a runner")
+        runner = broker.runner()
+    if isinstance(runner, SubscriptionRunner) and isinstance(runner.broker, LocalBroker):
+        broker = runner.broker
     plan = json.loads(Path(args.manifest).read_text())
     tasks = validate(plan)
     project = Path(args.project).resolve(strict=True)
@@ -346,6 +413,8 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
         raise ValueError("Expected a standalone Git repository")
     head = git(project, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
     revision = digest(json.dumps([head, plan], sort_keys=True).encode())
+    if isinstance(runner, SubscriptionRunner) and runner.revision != revision:
+        raise PermissionError("Subscription runner bound to another revision")
     state = {
         "revision": revision,
         "head": head,
@@ -360,6 +429,11 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
             "ready": schedule(plan, tasks, state, False),
         }
     gate = Policy(args.store, project)
+    if broker is not None:
+        if (broker.policy.vault != gate.vault or broker.actor != args.actor
+                or broker.plan != plan or broker.revision != revision):
+            raise PermissionError("Broker does not match project or plan")
+        state["accounting"] = "broker"
 
     def approved():
         return gate.request(args.actor, "run", plan["id"], revision)["allowed"]
@@ -380,6 +454,9 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
             state = json.loads(checkpoint.read_text())
             if state["revision"] != revision:
                 return {"status": "revision changed"}
+            if (state.get("accounting") == "broker") != (broker is not None):
+                if args.action in ("run", "resume"):
+                    raise PermissionError("Cannot change accounting on an existing run")
         rows = state["tasks"]
         if args.action in ("pause", "cancel"):
             if args.task not in rows:
@@ -425,6 +502,9 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
                         "cancelled" if control.read_text() == "cancel" else "paused"
                     )
 
+            if broker is not None:
+                sync_ledger(broker, state, recover=not busy)
+
         reconcile()
         if busy or args.action not in ("run", "resume"):
             return state
@@ -439,11 +519,22 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
                     continue
                 entry = row["history"][-1]
                 verdict = review(key, entry["sha256"])
+                measured = None
+                if broker is not None and isinstance(verdict, dict):
+                    measured = verdict.get("tokens")
+                    verdict = verdict.get("verdict")
+                if broker is not None and verdict in ("passed", "repair"):
+                    if not broker.reviewed(entry["reservation"], verdict, measured,
+                                           patch_sha256=entry["sha256"]):
+                        row["status"] = "unknown"
+                        continue
                 if verdict == "passed":
                     row["status"] = "passed"
                 elif verdict == "repair":
                     row["status"] = "failed" if len(row["history"]) < 3 else "escalated"
                     entry["diagnosis"] = "independent review failed"
+        if broker is not None:
+            sync_ledger(broker, state)
         retry = args.action == "resume"
         if retry:
             for key, row in rows.items():
@@ -461,6 +552,10 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
                             decision = {"allowed": False, "reason": "missing sealed acceptance"}
                 except (ValueError, AttributeError):
                     decision = {"allowed": False, "reason": "missing task inputs"}
+                if (broker is not None and decision["allowed"]
+                        and (row["status"] == "pending" or retry)
+                        and all(rows[d]["status"] == "passed" for d in task.get("depends", []))):
+                    decision = select_host(broker, row, task)
                 if not decision["allowed"]:
                     row["approval"] = decision
                     state["status"] = "blocked"
@@ -487,8 +582,9 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
                 )
                 row["status"] = "running"
                 reserved = attempt["cost"] + attempt.get("review_cost", 0)
-                state["used"] += reserved
-                row["used"] += reserved
+                if broker is None:
+                    state["used"] += reserved
+                    row["used"] += reserved
                 jobs.append(
                     (
                         gate,
@@ -499,7 +595,7 @@ def runtime(args, *, runner=None, active_skills=None, review=None):
                         directory / job,
                         directory / key,
                         ancestors(tasks, rows, key),
-                        runner,
+                        runner.for_attempt(n + 1) if broker is not None else runner,
                         active_skills or {},
                     )
                 )

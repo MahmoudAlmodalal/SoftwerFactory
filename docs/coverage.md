@@ -93,8 +93,8 @@
 | القضية | نطاق الاختبار | الدليل المحلي | الحالة | الدليل المتبقي |
 |---|---|---|---|---|
 | [#51](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/51) | T37 · تنفيذ مهمة واحدة داخل بيئة معزولة | [runtime](../tests/test_runtime.py) | `VERIFIED` | — |
-| [#52](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/52) | T38 · إرسال مهمة معتمدة إلى Codex | [subscription](../tests/test_subscription.py) | `LIVE_PENDING` | تشغيل اشتراك Codex |
-| [#53](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/53) | T39 · إرسال المهمة نفسها إلى Claude Code | [dispatch](../tests/test_dispatch.py) | `LIVE_PENDING` | تشغيل Claude Code وتقييم Delegate Skills |
+| [#52](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/52) | T38 · إرسال مهمة معتمدة إلى Codex | [subscription](../tests/test_subscription.py) · [runner](../tests/test_subscription_runner.py) · [guard](../tests/test_guard.py) | `LIVE_PENDING` | تشغيل اشتراك Codex |
+| [#53](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/53) | T39 · إرسال المهمة نفسها إلى Claude Code | [dispatch](../tests/test_dispatch.py) · [runner](../tests/test_subscription_runner.py) · [guard](../tests/test_guard.py) | `LIVE_PENDING` | تشغيل Claude Code وتقييم Delegate Skills |
 | [#54](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/54) | T40 · جدولة المهام المستقلة والمتعارضة | [runtime](../tests/test_runtime.py) | `VERIFIED` | — |
 | [#55](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/55) | T41 · تقييد المحاولات والتكلفة | [runtime](../tests/test_runtime.py) | `VERIFIED` | — |
 | [#56](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/56) | T42 · استئناف بعد انقطاع أو تبديل الوكيل | [runtime](../tests/test_runtime.py) | `LIVE_PENDING` | التبديل بين مضيفين حقيقيين |
@@ -108,7 +108,7 @@
 |---|---|---|---|---|
 | [#58](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/58) | T44 · ربط كل مهمة بتذكرة وعنصر مشروع | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
 | [#59](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/59) | T45 · تسوية العمل دون اتصال | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
-| [#60](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/60) | T46 · فتح طلب دمج مرتبط بالمهمة | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
+| [#60](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/60) | T46 · فتح طلب دمج مرتبط بالمهمة | [tracker](../tests/test_tracker.py) · [tracker_integration](../tests/test_tracker_integration.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
 | [#61](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/61) | T47 · تفعيل حماية الفرعين والتحقق منها | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
 | [#62](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/62) | T48 · دمج اعتيادي وآخر حساس في staging | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
 | [#63](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/63) | T49 · إصلاح عاجل وإرجاعه إلى staging | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | مستودع GitHub وProject V2 مؤقتان |
@@ -120,12 +120,12 @@
 | القضية | نطاق الاختبار | الدليل المحلي | الحالة | الدليل المتبقي |
 |---|---|---|---|---|
 | [#64](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/64) | T50 · تثبيت اختبارات قبول مستقلة قبل التطوير | [quality_provider](../tests/test_quality_provider.py) | `VERIFIED` | — |
-| [#65](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/65) | T51 · فحص سلامة الكود والاختبارات الآلية | [quality_provider](../tests/test_quality_provider.py) | `LIVE_PENDING` | مزوّد فحوص المشروع الفعلي |
+| [#65](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/65) | T51 · فحص سلامة الكود والاختبارات الآلية | [quality_provider](../tests/test_quality_provider.py) · [quality_integration](../tests/test_quality_integration.py) | `LIVE_PENDING` | مزوّد فحوص المشروع الفعلي |
 | [#66](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/66) | T52 · فحص الأسرار والتبعيات ومخاطر التغيير | [quality](../tests/test_quality.py) | `LIVE_PENDING` | فحوص التبعيات والأسرار الفعلية |
-| [#67](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/67) | T53 · مراجعة المتطلبات والكود بالأدلة | [quality](../tests/test_quality.py) | `LIVE_PENDING` | مراجعة مستقلة |
+| [#67](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/67) | T53 · مراجعة المتطلبات والكود بالأدلة | [quality](../tests/test_quality.py) · [quality_integration](../tests/test_quality_integration.py) | `LIVE_PENDING` | مراجعة مستقلة |
 | [#68](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/68) | T54 · جودة المنتج ورحلات المستخدم | [web_preview](../tests/test_web_preview.py) | `LIVE_PENDING` | المنصة غير الويب |
 | [#69](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/69) | T55 · معاينة مؤقتة لطلب الدمج | [web_preview](../tests/test_web_preview.py) | `LIVE_PENDING` | معاينة مرشح حقيقي |
-| [#70](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/70) | T56 · ربط البوابات الخمس بالدمج والإصلاح | [tracker](../tests/test_tracker.py) | `LIVE_PENDING` | نشر الفحوص الموثوقة |
+| [#70](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/70) | T56 · ربط البوابات الخمس بالدمج والإصلاح | [tracker](../tests/test_tracker.py) · [handoff](../tests/test_handoff.py) | `LIVE_PENDING` | نشر الفحوص الموثوقة |
 
 ## [#10](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/10) AC-10 · Deliver approved releases, rollback and customer handover
 

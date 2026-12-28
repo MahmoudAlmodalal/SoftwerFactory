@@ -4,6 +4,13 @@
 
 This review stack starts from `2b28706`. No release has been published.
 
+- Added a pinned guard launcher, reviewed GitHub submissions, isolated Git
+  candidate evaluation and an operator handoff with opt-in check publication.
+  The broker upgrades its ledger to v2. Existing balances survive, while
+  older reviews lack the patch binding required for submission.
+- Added the optional local SQLite subscription broker, atomic project and task
+  reservations, crash reconciliation and Arabic/JSON reports. Live dispatch
+  requires verified operator enforcement of isolation and the subscription cap.
 - New and adopted projects can reconcile stack evidence, review design
   revisions and preview scope changes before saving. Existing incomplete
   plans remain drafts until their requirements and approvals are refreshed.

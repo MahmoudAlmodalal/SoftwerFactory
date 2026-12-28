@@ -44,7 +44,7 @@ def freeze(contract):
         or not contract["evaluator"].strip()
         or contract["developer"] != contract["developer"].strip()
         or contract["evaluator"] != contract["evaluator"].strip()
-        or contract["developer"] == contract["evaluator"]
+        or contract["developer"].casefold() == contract["evaluator"].casefold()
     ):
         raise ValueError
     if contract["workflow"] not in ("pilot", "full") or not set(contract["risks"]) <= {
@@ -97,10 +97,10 @@ def reviewers(contract):
 
 def review(contract, evidence, failed, advice, blockers):
     roles = reviewers(contract)
-    sessions = {contract["developer"], contract["evaluator"]}
+    sessions = {contract["developer"].casefold(), contract["evaluator"].casefold()}
     for role in roles:
         row = evidence.get("reviews", {}).get(role, {})
-        session = row.get("session", "").strip()
+        session = row.get("session", "").strip().casefold()
         if not session or session in sessions:
             failed.append(role)
             continue
@@ -195,7 +195,7 @@ def _decide(args, contract, pin, evidence):
     }
 
 
-def isolated_check(files, command, timeout=10):
+def isolated_check(files, command, timeout=10, *, executable=()):
     """Run a trusted single-process check against a private disposable copy."""
     import isolation
 
@@ -207,6 +207,8 @@ def isolated_check(files, command, timeout=10):
             target = Path(root) / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
+            if name in executable:
+                target.chmod(0o700)
         return isolation.run(root, command, timeout)["status"] == "passed"
 
 
@@ -265,9 +267,9 @@ def verify(policy, revision, attempt, provider):
         if name not in contract["exemptions"]:
             passed = provider.check(candidate, name) is True
             checks[name] = "passed" if passed else "failed"
-    if contract["platform"] == "web":
+    if contract["platform"] == "web" and hasattr(provider, "page_errors"):
         evidence["page_errors"] = provider.page_errors(candidate)
-    if contract["preview"]:
+    if contract["preview"] and hasattr(provider, "preview"):
         with provider.preview(candidate) as preview:
             screenshot = preview.redacted_screenshot()
             if preview.isolated is True and isinstance(screenshot, bytes) and screenshot:
