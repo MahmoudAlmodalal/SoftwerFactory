@@ -85,10 +85,34 @@ def _syscalls():
     _checked(lib.seccomp_load(ctx))
 
 
+def _command(root, argv):
+    launcher = str(Path(__file__).resolve())
+    python = ["/usr/bin/python3", "-I", "-S"]
+    if (platform.machine() in ("x86_64", "aarch64")
+            and C.CDLL(None).syscall(444, 0, 0, 1) >= 3):
+        return [*python, launcher, str(os.getpid()), *argv]
+    # On kernels without Landlock, give the worker a private mount namespace.
+    # Keep the system interpreter and libraries read-only. No /proc, devices,
+    # other projects, operator configuration or inherited network are mounted.
+    if not Path("/usr/bin/bwrap").is_file():
+        raise OSError("Landlock ABI 3 or bubblewrap required")
+    command = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent",
+               "--cap-drop", "ALL", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
+               "--setenv", "HOME", "/work", "--setenv", "TMPDIR", "/work"]
+    for path in ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64"):
+        if Path(path).is_symlink():
+            command.extend(["--symlink", os.readlink(path), path])
+        elif Path(path).is_dir():
+            command.extend(["--ro-bind", path, path])
+    return [*command, "--ro-bind", launcher, "/launcher.py",
+            "--bind", str(root), "/work", "--chdir", "/work", "--remount-ro", "/",
+            "--", *python, "/launcher.py", "namespace", *argv]
+
+
 def _launch():
     # Terminate this single-process worker if the coordinator dies mid-job.
     _checked(C.CDLL(None).prctl(1, 9, 0, 0, 0))  # PR_SET_PDEATHSIG, SIGKILL
-    if os.getppid() != int(sys.argv[1]):
+    if sys.argv[1] != "namespace" and os.getppid() != int(sys.argv[1]):
         raise OSError("Coordinator disconnected")
     for kind, limit in (
         (resource.RLIMIT_AS, 512 << 20),
@@ -97,7 +121,9 @@ def _launch():
         (resource.RLIMIT_NOFILE, 64),
     ):
         resource.setrlimit(kind, (limit, limit))
-    _filesystem()
+    if sys.argv[1] != "namespace":
+        _filesystem()
+    _checked(C.CDLL(None).prctl(38, 1, 0, 0, 0))
     _syscalls()
     os.execvp(sys.argv[2], sys.argv[2:])
 
@@ -122,14 +148,7 @@ def run(workspace, argv, timeout=10, stop=None):
             raise ValueError("Worktree contains a special file or hard link")
     start = time.monotonic()
     with subprocess.Popen(
-        [
-            sys.executable,
-            "-I",
-            "-S",
-            str(Path(__file__).resolve()),
-            str(os.getpid()),
-            *argv,
-        ],
+        _command(root, argv),
         cwd=root,
         env={"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root)},
         stdin=subprocess.DEVNULL,
