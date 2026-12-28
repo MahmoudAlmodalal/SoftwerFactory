@@ -39,6 +39,8 @@ def build():
         "benchmark",
         "tracker",
         "subscriptions",
+        "guard",
+        "handoff",
     ]:
         p = ROOT / "docs" / (doc + ".md")
         if p.exists():

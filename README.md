@@ -56,6 +56,10 @@ export AGENTC_CHROMIUM=/path/to/chromium
 
 راجع [دليل الوسيط](docs/subscriptions.md) لربط صلاحيات الخطة وحجوزات المهام بمخزن المشروع. يعرض الأمر `./agentc broker doctor` الأدوات الموجودة دون تشغيل الاشتراكات. استخدم `./agentc broker budget --project "$PROJECT" --store "$STORE" --json` لقراءة الميزانية من نفس مخزن المنسّق.
 
+## تسليم المهمة إلى GitHub
+
+يوضح [دليل تسليم التعديل](docs/handoff.md) ربط [ضوابط التشغيل](docs/guard.md) ومراجعة التعديل بطلب الدمج وفحوص نسخة Git المرشحة. اختبر هذا المسار محلياً دون اتصال بالحسابات عبر `python3 -B -m unittest discover -s tests -p test_handoff.py`.
+
 ## Local verification and release review
 
 Start with [setup and recovery](docs/setup.md). The Linux tests require the
