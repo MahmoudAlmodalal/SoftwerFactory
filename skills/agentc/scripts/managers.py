@@ -423,9 +423,14 @@ def choose_connector(operation, candidates):
     ):
         raise ValueError("Expected a project, task, scope and list of connectors")
     eligible = []
+    seen = set()
     for row in candidates:
         if not isinstance(row, dict):
             raise TypeError("Invalid connector")
+        identity = row.get("id")
+        if not isinstance(identity, str) or not identity.strip() or identity in seen:
+            raise ValueError("Expected a unique connector ID")
+        seen.add(identity)
         scopes = row.get("scopes")
         cost, reliability = row.get("context_cost"), row.get("reliability")
         if (
@@ -442,7 +447,12 @@ def choose_connector(operation, candidates):
             and type(reliability) in (int, float)
             and 0 <= reliability <= 1
         ):
-            eligible.append((len(set(scopes)), cost, -reliability, row["kind"]))
+            rank = (len(set(scopes)), cost, -reliability, identity)
+            grant = {
+                "id": identity, "kind": row["kind"], "project": operation["project"],
+                "task": operation["task"], "scopes": [operation["scope"]],
+            }
+            eligible.append((rank, grant))
     if not eligible:
         raise PermissionError("No connected connector authorized for this operation")
     return min(eligible)[-1]

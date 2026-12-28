@@ -32,3 +32,10 @@ Build tasks list `skill_pins` only for required skills active in both hosts.
 The trusted coordinator calls `resolver.check_task(plan, root, home, task)` on
 the reviewed task before dispatch. Replan on drift. Newly generated skill
 comparisons include case content digests to detect mismatched trial inputs.
+
+`--choose-connector FILE` takes `operation` (project, task, scope) and
+`candidates` with unique IDs, kind, project, task, scopes, connected,
+authorized, context_cost and reliability. It returns the selected ID, kind,
+project, task and only the requested scope. Only the trusted coordinator may
+supply live grants to `managers.dispatch`. Never use a preview as a grant or
+retry an ambiguous result through another connector.
