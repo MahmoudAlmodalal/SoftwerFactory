@@ -39,7 +39,7 @@ For a separate, operator-supplied runner the trusted operator calls
 `runtime.runtime(args, runner=runner, active_skills=runtime.ActiveSkills(plan, home), review=lookup)`
 with the same argument namespace as the CLI. See [runner contract](subscriptions.md).
 Use an isolated, concurrency-safe reservation service. A host receives only
-existing scoped text files. The manifest's cost and review cost are reserved
+scoped UTF-8 files and explicit nulls for authorized new files. The manifest's cost and review cost are reserved
 up front, even for rejected output. Actual usage is in the receipt.
 A proposal stays in review until a later resume invokes
 `lookup(task_id, patch_sha256)`. The trusted lookup returns `passed` or

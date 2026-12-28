@@ -178,7 +178,17 @@ def propose(task, attempt, work, runner, active_skills, project):
     if task["skills"] and not isinstance(active_skills, ActiveSkills):
         raise PermissionError("Verified project skills required")
     instructions = active_skills.read(project, task) if task["skills"] else {}
-    context = {path: (work / path).read_text() for path in task["paths"]}
+    context = {}
+    for path in task["paths"]:
+        source = work / path
+        resolver.check_path(work, source)
+        if any(source.is_relative_to(work / alias)
+               for alias in (".agents/skills/agentc", ".claude/skills/agentc")):
+            raise PermissionError("Host links reserved")
+        try:
+            context[path] = source.read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            context[path] = None
     contract = dict(task, tool=attempt["worker"], token_ceiling=attempt["cost"],
                     tokens_used=0)
     if isinstance(contract["acceptance"], list):
@@ -239,7 +249,7 @@ def execute(gate, project, head, task, attempt, base, control, dependencies,
                 if proposal["status"] == "review":
                     proposal_path = root / "proposal.diff"
                     proposal_path.write_text(proposal["patch"])
-                    tree("apply", str(proposal_path))
+                    tree("apply", "--whitespace=nowarn", str(proposal_path))
             else:
                 result = isolation.run(
                     work,
@@ -272,7 +282,8 @@ def execute(gate, project, head, task, attempt, base, control, dependencies,
                 .decode()
                 .split("\0")[:-1]
             )
-            if set(names) - set(task["paths"]):
+            if (set(names) - set(task["paths"]) or
+                    (result["status"] == "review" and set(names) != set(proposal["files"]))):
                 raise ValueError("Outside scope")
             patch = tree(
                 "diff", "--cached", "--no-renames", "--binary", "--no-ext-diff", baseline
@@ -399,6 +410,14 @@ def sync_ledger(broker, state, *, recover=False):
         sync_ledger(broker, state)
 
 
+def revision_for(project, plan):
+    project = Path(project).resolve(strict=True)
+    if not (project / ".git").is_dir():
+        raise ValueError("Expected a standalone Git repository")
+    head = git(project, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    return head, digest(json.dumps([head, plan], sort_keys=True).encode())
+
+
 def runtime(args, *, runner=None, active_skills=None, review=None, broker=None):
     if broker is not None:
         if runner is not None:
@@ -409,10 +428,7 @@ def runtime(args, *, runner=None, active_skills=None, review=None, broker=None):
     plan = json.loads(Path(args.manifest).read_text())
     tasks = validate(plan)
     project = Path(args.project).resolve(strict=True)
-    if not (project / ".git").is_dir():
-        raise ValueError("Expected a standalone Git repository")
-    head = git(project, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
-    revision = digest(json.dumps([head, plan], sort_keys=True).encode())
+    head, revision = revision_for(project, plan)
     if isinstance(runner, SubscriptionRunner) and runner.revision != revision:
         raise PermissionError("Subscription runner bound to another revision")
     state = {
@@ -595,7 +611,8 @@ def runtime(args, *, runner=None, active_skills=None, review=None, broker=None):
                         directory / job,
                         directory / key,
                         ancestors(tasks, rows, key),
-                        runner.for_attempt(n + 1) if broker is not None else runner,
+                        runner.for_attempt(n + 1, attempt.get("timeout"))
+                        if broker is not None else runner,
                         active_skills or {},
                     )
                 )
