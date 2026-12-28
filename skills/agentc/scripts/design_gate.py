@@ -59,7 +59,8 @@ class DecisionStore:
                     verification,
                 )
             )
-            or author == reviewer
+            or author != author.strip() or reviewer != reviewer.strip()
+            or author.casefold() == reviewer.casefold()
         ):
             raise PermissionError("Independent review and supporting evidence required")
         with sqlite3.connect(self.db) as db:

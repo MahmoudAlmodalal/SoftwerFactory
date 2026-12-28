@@ -176,6 +176,36 @@ class Resolution(unittest.TestCase):
             resolver.install(*args, update=True)
         self.assertEqual(alias.read_text(), "local edit")
 
+    def test_reapproved_old_mirror_rolls_both_hosts_back_after_an_update(self):
+        self.attest("read")
+        original_policy = self.policy.read_bytes()
+        original = self.skill / "SKILL.md"
+        initial = original.read_bytes()
+        args = (self.plan, self.root, self.home, ["ui"])
+        resolver.install(*args)
+        lock = self.root / ".agentc/skills.lock"
+        first_lock = lock.read_bytes()
+        original.write_bytes(initial + b" revised")
+        self.attest("read")
+        resolver.install(*args, update=True)
+        self.assertNotEqual(lock.read_bytes(), first_lock)
+        original.write_bytes(initial)
+        with self.assertRaises(ValueError):
+            resolver.install(*args, update=True)
+        self.policy.write_bytes(original_policy)
+        resolver.install(*args, update=True)
+        self.assertEqual(lock.read_bytes(), first_lock)
+        self.assertEqual(resolver.active(self.plan, self.root, self.home), ["ui"])
+        for host in (".agents", ".claude"):
+            self.assertEqual((self.root / host / "skills/ui/SKILL.md").read_bytes(), initial)
+
+    def test_no_activation_when_both_comparison_arms_omit_inputs(self):
+        self.attest("read")
+        for rows in self.rule["comparison"]["variants"].values():
+            rows["a"].pop("case_sha256")
+        self.save()
+        self.assertEqual(self.choice()["status"], "rejected")
+
     def test_authored_candidate_is_isolated_until_verified_and_approved(self):
         name = "new-design"
         self.plan["proposals"] = [dict(self.entry, id=name)]
