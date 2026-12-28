@@ -91,9 +91,13 @@ class Ledger(unittest.TestCase):
     def test_replay_tamper_and_revision(self):
         self.ledger.record(self.receipt(), self.summary())
         self.assertEqual(list(self.ledger.read()), ["live-host-validation"])
-        for key in ("live-host-validation",):
-            with self.assertRaises(sqlite3.IntegrityError):
-                self.ledger.record(self.receipt(key), self.summary(key))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ledger.record(self.receipt(), self.summary())
+        another = json.loads(self.summary("license-review"))
+        another["artifacts"]["T91"] = hashlib.sha256(b"T01").hexdigest()
+        reused = evidence.canonical(another)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ledger.record(self.receipt("license-review", reused), reused)
         self.digest = "f" * 64
         self.assertFalse(self.open().read())
         self.digest, self.commit = "a" * 64, "d" * 40

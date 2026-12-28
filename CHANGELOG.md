@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## v1.0.0-rc.1 candidate · Unreleased
+
+- Added Arabic and JSON factory diagnostics, guarded dispatch and resumption, scoped file creation, tracker status, local candidate verification, benchmark queuing and signed release qualification.
+- Revalidate sensitive tracker bindings, deployment policy, active repairs and independent review identities. Preserve the previous checkout and matching coordinator DB before using the new trial tables. Reconcile open trials before restoring a backup.
+- Added synthetic exam and booking pilots. Mobile coverage uses Chromium emulation. Live hosts, private GitHub delivery, an independent license review, measured comparison and a protected self-update remain required.
+- See [qualification and rollback](docs/qualification.md) before testing the candidate.
+
+## Earlier work
 
 This review stack starts from `2b28706`. No release has been published.
 

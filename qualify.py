@@ -63,6 +63,9 @@ def build():
     include("agentc")
     include("evidence.py")
     include("docs/qualification.md")
+    include("docs/benchmark-cases.json")
+    for entry in ("README.md", "bookings.py", "legacy.py", "exam.py", "exam.html", "sw.js"):
+        include("examples/pilots/" + entry)
     for name in ("CHANGELOG.md", "CONTRIBUTING.md", "README.md",
                  "examples/clinic.json", "examples/clinic-roadmap.json",
                  "packs/README.md", "catalog.html", "docs/architecture/index.html",
@@ -306,7 +309,22 @@ def rehearse(lookup=None):
                 raise ValueError("Unexpected project changes")
         if build() != archive:
             raise ValueError("Protected sources changed")
-    remaining = pending(archive, lookup)
+    # Legacy coordinator callbacks may narrow evidence, never substitute unsigned rows.
+    if lookup:
+        digest = hashlib.sha256(archive).hexdigest()
+        commit = revision()
+        rows = {}
+        if commit:
+            try:
+                rows = evidence.Registry(ROOT, digest, commit, REQUIREMENTS, TASKS).read()
+            except (OSError, ValueError, TypeError, KeyError, ImportError, sqlite3.Error):
+                pass
+        def corroborate(pin, group):
+            row = rows.get(group)
+            return row if row and row == lookup(pin, group) else None
+        remaining = pending(archive, corroborate)
+    else:
+        remaining = pending(archive, None)
     return archive, {
         "projects": modes,
         "repeatable": True,
@@ -425,8 +443,9 @@ def cli(argv):
         for group in result["pending"]:
             print("بانتظار", group)
         if command == "doctor":
-            print("بيئة التشغيل", json.dumps(result["runtime"], ensure_ascii=False))
-            print("المضيفان", json.dumps(result["hosts"], ensure_ascii=False))
+            from broker import _arabic
+            print("بيئة التشغيل", _arabic(result["runtime"]))
+            print(_arabic(result["hosts"]).strip())
         if args.output:
             print("الأرشيف المحلي", result["archive"])
     # Diagnostic queries succeed on HOLD. Qualification is a blocking gate.

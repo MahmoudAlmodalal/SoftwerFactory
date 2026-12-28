@@ -89,6 +89,8 @@ def _report(raw, result):
             or set(artifacts) != set(result["tasks"])
             or not all(re.fullmatch("[0-9a-f]{64}", value) for value in artifacts.values())):
         raise ValueError("Live acceptance report required")
+    if len(set(artifacts.values())) != len(artifacts):
+        raise ValueError("Repeated task evidence")
     return artifacts
 
 
@@ -109,7 +111,7 @@ class Registry:
         """The supplied report is hashed locally. Retain it separately under access control."""
         envelope = decode(raw)
         result = _verify(envelope, self.keys, *self.scope)
-        _report(report, result)
+        artifacts = _report(report, result)
         try:
             os.close(os.open(self.db, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except FileExistsError:
@@ -119,6 +121,11 @@ class Registry:
             db.execute("""CREATE TABLE IF NOT EXISTS evidence (
                 digest TEXT, revision TEXT, requirement TEXT, report TEXT UNIQUE,
                 envelope BLOB, summary BLOB, PRIMARY KEY(digest, revision, requirement))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS artifacts (
+                hash TEXT PRIMARY KEY, report TEXT, task TEXT, UNIQUE(report,task))""")
+            db.executemany("INSERT INTO artifacts VALUES(?,?,?)",
+                           [(digest, result["report_sha256"], task)
+                            for task, digest in artifacts.items()])
             db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?)", (
                 result["digest"], result["commit"], result["requirement"],
                 result["report_sha256"], canonical(envelope), report))
@@ -134,7 +141,9 @@ class Registry:
                 self.scope[:2],
             ):
                 result = _verify(decode(raw), self.keys, *self.scope)
-                _report(summary, result)
+                pinned = dict(db.execute("SELECT task,hash FROM artifacts WHERE report=?", (report,)))
+                if pinned != _report(summary, result):
+                    raise ValueError("Task evidence changed")
                 if (group != result["requirement"] or report != result["report_sha256"]
                         or group in results or report in reports):
                     raise ValueError("Conflicting evidence")

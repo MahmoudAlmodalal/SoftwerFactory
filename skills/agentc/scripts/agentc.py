@@ -271,7 +271,12 @@ def main():
     if sys.argv[1:2] == ["broker"]:
         from broker import cli
         return cli(sys.argv[2:])
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Factory commands: doctor | hosts status | run | resume | github status | "
+               "quality verify | benchmark run/report | qualify | release status/rehearse/inspect | "
+               "broker. Use COMMAND --help for details.",
+    )
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--input", help="JSON answers file, or - for stdin")
     parser.add_argument(
