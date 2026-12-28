@@ -3,7 +3,7 @@
 import re
 
 BASE = {
-    "mode": "مشروع جديد، قائم، إضافة، إصلاح أو مراجعة؟",
+    "mode": "مشروع جديد، قائم، إضافة، إصلاح، ترحيل أو مراجعة؟",
     "name": "شو اسم المشروع؟",
     "goal": "شو النتيجة اللي بدك توصلها؟",
     "users": "مين رح يستخدم المنتج وشو دور كل فئة؟",
@@ -55,6 +55,32 @@ SPECIFIC = {
     "claude-delegate": "claude code",
     "codex-delegate": "codex",
 }
+ENGLISH = {
+    "experience": "Would you like plain language or technical detail?",
+    "conversation_language": "Which language should we use for the interview?",
+    "mode": "New project, adoption, feature, repair, migration or review?",
+    "name": "What is the project called?",
+    "goal": "What outcome do you want?",
+    "users": "Who will use it and what can each person do?",
+    "platforms": "Where will people use it (web, mobile, desktop or elsewhere)?",
+    "stack": "Which programming languages or frameworks are required?",
+    "autonomy": "Should we help choose the technology or do you have a preference?",
+    "budget": "Prioritize low initial cost or allow a standard budget for maintenance?",
+    "languages": "Which interface languages and reading directions do you need?",
+    "constraints": "What time, cost and access limits apply?",
+    "acceptance": "What must work for you to accept the product?",
+    "conflict": "If two people request the same slot at once, whose booking wins?",
+    "exam_timeout": "What happens to answers if the connection drops before the exam ends?",
+    "stock": "What if two customers order the last item?",
+    "offline": "What should work without internet access?",
+    "data": "What information must be stored?",
+    "privacy": "Who may view or change sensitive information?",
+    "failure": "What should happen if a request fails or repeats?",
+    "hardware": "Which board and devices are needed for testing?",
+    "controls": "How does the player control the game and how do we measure performance?",
+    "evaluation": "What makes an answer useful and when should the system abstain?",
+    "preserve": "What behavior must stay unchanged?",
+}
 FOLLOW = {
     "booking": ("conflict", "لو شخصين طلبوا نفس الموعد بنفس اللحظة، مين بيتأكد حجزه؟"),
     "education": (
@@ -72,6 +98,29 @@ FOLLOW = {
 }
 
 
+FAILURE_TESTS = {
+    "conflict": (
+        "أرسل طلبين متزامنين لنفس الموعد وتحقق من تأكيد حجز واحد فقط وفق الأولوية المتفق عليها.",
+        "Submit two concurrent requests for the same slot. Confirm exactly one booking using the agreed priority.",
+    ),
+    "exam_timeout": (
+        "احفظ إجابتين وافصل الشبكة قبل الثالثة. بعد إعادة الاتصال تحقق من بقاء الإجابتين وتطبيق القرار على الثالثة مرة واحدة.",
+        "Save two answers, disconnect during the third and reconnect. Verify both saved answers remain and apply the agreed rule to the third exactly once.",
+    ),
+}
+
+
+def unresolved(value):
+    return not value or str(value).strip().lower() in (
+        "",
+        "unknown",
+        "undecided",
+        "لم أحدد بعد",
+        "غير محدد",
+        "لا أعرف",
+    )
+
+
 def words(value):
     if isinstance(value, list):
         return [str(v).strip() for v in value if str(v).strip()]
@@ -86,6 +135,93 @@ def match(pattern, text):
         text,
         re.IGNORECASE,
     )
+
+
+def compare_technology(a):
+    platforms = set()
+    unsupported = []
+    for value in words(a.get("platforms")):
+        if value.lower() in ("web", "website", "ويب", "موقع"):
+            platforms.add("web")
+        elif value.lower() in ("mobile", "android", "ios", "جوال", "موبايل", "أندرويد"):
+            platforms.add("mobile")
+        else:
+            unsupported.append(value)
+
+    result = {
+        "platforms": sorted(platforms),
+        "unsupported": unsupported,
+        "research_query": None,
+        "recommendation": None,
+        "alternatives": [],
+    }
+    if a.get("research") == "allowed" and platforms:
+        result["research_query"] = (
+            " ".join(sorted(platforms)) + " app hosting cost and maintenance comparison"
+        )
+    if not platforms or a.get("budget") not in ("low", "standard"):
+        return result
+
+    english = a.get("conversation_language") == "en"
+    if "mobile" in platforms:
+        options = [
+            (
+                "Flutter",
+                "One build team",
+                "Test plugins on each platform",
+                "فريق تطوير واحد",
+                "فحص الإضافات على كل منصة",
+            ),
+            (
+                "Expo + React Native",
+                "Allow for build services",
+                "Managed builds reduce release work",
+                "خصص تكلفة لخدمات البناء",
+                "البناء المُدار يخفف عمل الإصدارات",
+            ),
+            (
+                "Kotlin / Swift" + (" + React" if "web" in platforms else ""),
+                "Separate platform teams",
+                "Maintain separate releases",
+                "فريق لكل منصة",
+                "صيانة إصدارات مستقلة",
+            ),
+        ]
+    else:
+        options = [
+            (
+                "Django + SQLite",
+                "One small server",
+                "Manage backups and check concurrent writes",
+                "خادم صغير واحد",
+                "إدارة النسخ الاحتياطي واختبار الكتابة المتزامنة",
+            ),
+            (
+                "Django + managed PostgreSQL",
+                "Recurring database fee",
+                "Provider handles database upgrades",
+                "رسوم دورية للبيانات",
+                "المزوّد يدير ترقيات قاعدة البيانات",
+            ),
+            (
+                "React + FastAPI + PostgreSQL",
+                "Separate app and API hosting",
+                "Coordinate frontend and API upgrades",
+                "استضافة منفصلة للواجهة والخدمة",
+                "تنسيق ترقيات الواجهة والخدمة",
+            ),
+        ]
+    choices = [
+        {
+            "stack": name,
+            "cost": cost if english else ar_cost,
+            "maintenance": upkeep if english else ar_upkeep,
+        }
+        for name, cost, upkeep, ar_cost, ar_upkeep in options
+    ]
+    result["recommendation"] = choices.pop(0 if a["budget"] == "low" else 1)
+    result["alternatives"] = choices
+    return result
 
 
 def analyze(a, entries):
@@ -106,12 +242,34 @@ def analyze(a, entries):
     text = " ".join(words(raw)).lower()
     text = text.replace("react native", "mobile")
     flags = {name for name, pattern in RULES.items() if match(pattern, text)}
-    questions = dict(BASE)
+    questions = {}
+    stack = a.get("stack")
+    autonomy = a.get("autonomy")
+    if unresolved(stack) and not autonomy:
+        questions["conversation_language"] = "لغة الحوار؟ Interview language?"
+    questions.update(BASE)
+    delegated = unresolved(stack) and (
+        autonomy == "delegate"
+        or (not autonomy and stack in ("undecided", "لم أحدد بعد"))
+    )
+    if delegated:
+        del questions["stack"]
+        questions["budget"] = (
+            "نخفّض التكلفة الأولية أو نخصص ميزانية عادية لتسهيل الصيانة؟"
+        )
+    elif unresolved(stack) and not autonomy and a.get("experience") != "technical":
+        del questions["stack"]
+        if a.get("experience"):
+            questions["autonomy"] = "بدك نساعدك تختار التقنية أو عندك تفضيل؟"
+        else:
+            questions["experience"] = "تفضّل شرح مبسّط أو تفاصيل تقنية؟"
     for tag, (key, q) in FOLLOW.items():
         if tag in flags:
             questions[key] = q
-    if a.get("mode") in ("existing", "feature", "repair", "review"):
+    if a.get("mode") in ("existing", "feature", "repair", "migrate", "review"):
         questions["preserve"] = "شو السلوك اللي لازم يظل شغال بدون تغيير؟"
+    if a.get("conversation_language") == "en":
+        questions = {key: ENGLISH[key] for key in questions}
     categories = {"discovery", "product", "architecture", "testing", "documentation"}
     categories.update(words(a.get("categories")))
     categories.update(
@@ -159,8 +317,25 @@ def analyze(a, entries):
             candidates[row["responsibility"]] = item
             if row["kind"] == "skill" and row["status"] != "discovered":
                 covered.add(cat)
+    deferred = [key for key in a.get("deferred", []) if unresolved(a.get(key))]
     return {
-        "questions": {k: q for k, q in questions.items() if not a.get(k)},
+        "deferred": deferred,
+        "technology": compare_technology(a) if delegated else None,
+        "failure_checks": {
+            key: {
+                "decision": None if unresolved(a.get(key)) else a[key],
+                "proposed_test": tests[
+                    1 if a.get("conversation_language") == "en" else 0
+                ],
+            }
+            for key, tests in FAILURE_TESTS.items()
+            if key in questions
+        },
+        "questions": {
+            k: q
+            for k, q in questions.items()
+            if unresolved(a.get(k)) and k not in deferred
+        },
         "signals": sorted(flags),
         "proposals": list(candidates.values()),
         "alternatives": alternatives,

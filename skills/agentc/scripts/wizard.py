@@ -6,7 +6,11 @@ from diagrams import TRIPLES, VIEWS
 from interview import words
 
 CHOICES = {
-    "mode": ["new", "existing", "feature", "repair", "review"],
+    "mode": ["new", "existing", "feature", "repair", "review", "migrate"],
+    "conversation_language": ["ar", "en"],
+    "experience": ["nontechnical", "technical"],
+    "autonomy": ["delegate", "manual"],
+    "budget": ["low", "standard"],
     "platforms": ["ويب", "جوال", "سطح المكتب", "API", "CLI"],
     "languages": ["العربية", "English", "العربية والإنجليزية"],
     "stack": [
@@ -16,6 +20,12 @@ CHOICES = {
         "Next.js",
         "Laravel",
     ],
+}
+ENGLISH_CHOICES = {
+    **CHOICES,
+    "platforms": ["web", "mobile", "desktop", "API", "CLI"],
+    "languages": ["Arabic RTL", "English LTR", "Arabic RTL and English LTR"],
+    "stack": ["undecided", *CHOICES["stack"][1:]],
 }
 FORMATS = {
     "journey": "خطوات الرحلة بالترتيب، افصل بينها بفاصلة",
@@ -28,11 +38,17 @@ FORMATS = {
 
 
 def run(a, preview, save):
-    print("AgentC · المقابلة المحلية\nEnter لتأجيل السؤال. اكتب :q للحفظ والخروج.")
+    english = a.get("conversation_language") == "en"
+    choices = ENGLISH_CHOICES if english else CHOICES
+    print(
+        "AgentC · Press Enter to defer a question or :q to save and quit."
+        if english
+        else "AgentC · المقابلة المحلية\nEnter لتأجيل السؤال. اكتب :q للحفظ والخروج."
+    )
 
     def ask(key, question):
         print("\n" + question)
-        options = CHOICES.get(key, [])
+        options = choices.get(key, [])
         if options:
             print("  ".join(f"{i}. {x}" for i, x in enumerate(options, 1)))
         value = input(f"{key} > ").strip()
@@ -53,21 +69,61 @@ def run(a, preview, save):
         reply = ask(key, q[key])
         if reply:
             a[key] = reply
-            save()
+            if key == "conversation_language":
+                english = reply == "en"
+                choices = ENGLISH_CHOICES if english else CHOICES
+        else:
+            a.setdefault("deferred", []).append(key)
+        save()
     result = preview(a)
-    print("\nترشيحات فقط، بدون تفعيل")
+    comparison = result["technology"]
+    if comparison:
+        if comparison["unsupported"]:
+            print(
+                "Unsupported platforms" if english else "منصات خارج المقارنة",
+                ", ".join(comparison["unsupported"]),
+            )
+        if comparison["recommendation"]:
+            for index, item in enumerate(
+                [comparison["recommendation"], *comparison["alternatives"]]
+            ):
+                print(
+                    "★" if not index else "•",
+                    item["stack"],
+                    "·",
+                    item["cost"],
+                    "·",
+                    item["maintenance"],
+                )
+    for key, check in result["failure_checks"].items():
+        print(key, "·", check["decision"] or ("Open" if english else "غير محسوم"))
+        print("Proposed test" if english else "اختبار مقترح", check["proposed_test"])
+    print(
+        "\nSuggestions only. Nothing activated."
+        if english
+        else "\nترشيحات فقط، بدون تفعيل"
+    )
     for item in result["proposals"]:
         print("•", item["id"], "—", item["responsibility"], "·", item["reason"])
-    print("تخصصات تحتاج تغطية:", ", ".join(result["gaps"]) or "—")
+    print(
+        "Coverage gaps" if english else "تخصصات تحتاج تغطية:",
+        ", ".join(result["gaps"]) or "—",
+    )
     ids = list(VIEWS)
     for i, (key, v) in enumerate(VIEWS.items(), 1):
         print(
-            i, key, "·", v[0], "★" if key in result["diagrams"]["recommended"] else ""
+            i,
+            key,
+            "·",
+            v[1 if english else 0],
+            "★" if key in result["diagrams"]["recommended"] else "",
         )
     while True:
         choice = ask(
             "diagrams",
-            "اختر أرقاماً بفواصل أو recommended للمقترح ★ أو all للكل أو none للتأجيل",
+            "Choose comma-separated numbers, recommended ★, all or none"
+            if english
+            else "اختر أرقاماً بفواصل أو recommended للمقترح ★ أو all للكل أو none للتأجيل",
         )
         if not choice:
             return False
@@ -81,13 +137,23 @@ def run(a, preview, save):
             a["diagrams"] = ",".join(selected)
             save()
             break
-        print("نوع غير معروف، راجع القائمة.")
+        print(
+            "Unknown diagram. Check the list."
+            if english
+            else "نوع غير معروف، راجع القائمة."
+        )
     for key in preview(a)["diagrams"]["missing"]:
         _, _, question, field, *_ = VIEWS[key]
+        prompt = question + " " + FORMATS.get(field, 'مثال [["A","action","B"]]')
+        if english:
+            format_hint = "comma-separated names"
+            if field in TRIPLES:
+                format_hint = '[["A","action","B"]]'
+            elif field == "relations":
+                format_hint = '[["Student","||--o{","Exam","takes"]]'
+            prompt = f"Provide {field} for {key} ({format_hint})"
         while True:
-            reply = ask(
-                field, question + " " + FORMATS.get(field, 'مثال [["A","action","B"]]')
-            )
+            reply = ask(field, prompt)
             if not reply:
                 break
             try:
@@ -97,7 +163,11 @@ def run(a, preview, save):
                     else reply
                 )
             except json.JSONDecodeError:
-                print("اكتب مصفوفة JSON صالحة.")
+                print(
+                    "Enter a valid JSON array."
+                    if english
+                    else "اكتب مصفوفة JSON صالحة."
+                )
                 continue
             if key not in preview(a)["diagrams"]["missing"]:
                 save()
@@ -105,7 +175,22 @@ def run(a, preview, save):
             print(preview(a)["diagrams"]["missing"][key])
     plan = preview(a)
     if plan["diagrams"]["missing"] or not a.get("name"):
-        print("تم حفظ المقابلة. أكمل المعلومات الناقصة قبل التوليد.")
+        print(
+            "Saved. Complete the missing fields before generating."
+            if english
+            else "تم حفظ المقابلة. أكمل المعلومات الناقصة قبل التوليد."
+        )
         return False
-    print("المختار:", ", ".join(plan["diagrams"]["selected"]) or "—")
-    return ask("generate", "اكتب 1 لتوليد نسخة مراجعة أو Enter للحفظ فقط") == "1"
+    print(
+        "Selected" if english else "المختار:",
+        ", ".join(plan["diagrams"]["selected"]) or "—",
+    )
+    return (
+        ask(
+            "generate",
+            "Enter 1 to generate a review or press Enter to save"
+            if english
+            else "اكتب 1 لتوليد نسخة مراجعة أو Enter للحفظ فقط",
+        )
+        == "1"
+    )
