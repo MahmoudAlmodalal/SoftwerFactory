@@ -30,7 +30,12 @@ pre-approved Python `code` string instead. Each task inherits only the verified
 patches of its dependencies. Conflicting patches block before worker launch.
 Aliases for the factory skill are withheld from workers and restored afterwards.
 
-For subscription execution the trusted operator calls
+For the built-in SQLite broker, see [setup and accounting](subscriptions.md).
+Call `runtime.runtime(args, broker=broker, active_skills=skills, review=lookup)`.
+The broker settles measured worker usage and keeps review allocations until
+a verdict. Its ledger persists across plan revisions within a project.
+
+For a separate, operator-supplied runner the trusted operator calls
 `runtime.runtime(args, runner=runner, active_skills=runtime.ActiveSkills(plan, home), review=lookup)`
 with the same argument namespace as the CLI. See [runner contract](subscriptions.md).
 Use an isolated, concurrency-safe reservation service. A host receives only

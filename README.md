@@ -52,6 +52,10 @@ export AGENTC_CHROMIUM=/path/to/chromium
 [دليل التسليم](docs/delivery.md) استعادة الحزمة التجريبية. لا تمنح المقابلة
 أو نتائج المحاكاة إذن تشغيل الاشتراكات أو الدمج أو النشر.
 
+## وسيط الاشتراكات المحلي
+
+راجع [دليل الوسيط](docs/subscriptions.md) لربط صلاحيات الخطة وحجوزات المهام بمخزن المشروع. يعرض الأمر `./agentc broker doctor` الأدوات الموجودة دون تشغيل الاشتراكات. استخدم `./agentc broker budget --project "$PROJECT" --store "$STORE" --json` لقراءة الميزانية من نفس مخزن المنسّق.
+
 ## Local verification and release review
 
 Start with [setup and recovery](docs/setup.md). The Linux tests require the

@@ -4,6 +4,9 @@
 
 This review stack starts from `2b28706`. No release has been published.
 
+- Added the optional local SQLite subscription broker, atomic project and task
+  reservations, crash reconciliation and Arabic/JSON reports. Live dispatch
+  requires verified operator enforcement of isolation and the subscription cap.
 - New and adopted projects can reconcile stack evidence, review design
   revisions and preview scope changes before saving. Existing incomplete
   plans remain drafts until their requirements and approvals are refreshed.
