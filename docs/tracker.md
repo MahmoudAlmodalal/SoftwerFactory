@@ -1,0 +1,90 @@
+# GitHub task workflow
+
+`skills/agentc/scripts/tracker.py` exposes a Python interface for AC-08. Run
+`python3 -B -m unittest discover -s tests -p test_tracker.py` for offline tests.
+These simulate GitHub responses. They have made no remote changes.
+
+## Operator setup
+
+Use an authenticated `gh` installation for github.com. Scope the credential to
+the intended repository and Project V2. Issue creation and updates require
+Issues write, adding items requires project write, and branch, PR, merge and
+cleanup operations need Contents and Pull requests write. Read Checks and
+branch protection. Only a disposable fixture needs Administration write for
+`protect()`, which replaces protection settings on both branches. This option
+rejects the factory repository. Never designate a customer repository as disposable.
+
+Use one trusted coordinator per repository. Give it a private state directory
+outside the checkout and an operator-controlled authorization callback.
+The callback receives the repository, project node ID, HTTP method, endpoint
+and JSON payload. Only literal `True` permits the request. Match approvals to
+the exact action, including the merge SHA. Denials and transport errors propagate.
+Do not derive trusted publisher IDs, owner logins or permissions from task data.
+
+With `skills/agentc/scripts` on the Python import path, a host can use this flow.
+
+```python
+from tracker import GitHub, Tracker
+
+def setup(authorize, state_dir, project_node_id):
+    api = GitHub("example/demo", project_node_id, authorize=authorize)
+    return Tracker(state_dir, api, checks={"quality": 12345}, owners={"reviewer"})
+
+def begin(flow, task):
+    issue = flow.sync(task["id"], task["title"])
+    if "conflict" in issue:
+        return issue
+    return flow.start(task["id"], "feat", sensitive=True)
+
+def propose(flow, task_id):
+    return flow.pull(task_id, "feat", scope="Export CSV", evidence="unit suite passed",
+                     risks="large exports", missing="load test")
+```
+
+Replace the example values with the approved repository, GitHub App ID and
+human reviewer logins. Pass one actionable planning task at a time. Skip
+deferred tasks. `start` creates a remote branch from the current staging tip.
+The developer checks it out, commits small changes such as
+`feat(csv): export rows #7` using the returned issue number and pushes only
+that task branch. The tracker checks commit messages and ancestry on GitHub
+before opening the PR and before merge. It does not create or push commits.
+Reviewers judge whether the changes are small and coherent.
+
+Call `flow.offline(task_id, "closed")` to queue a local state change on a synced
+task. On reconnect, call `sync` again. If a conflict appears, display both
+states. After explicit agreement pass the reviewed `conflict["updated"]`
+as `accept_remote` to `sync`. The discarded local proposal remains in
+`history`. This sync covers issue open/closed state and project membership.
+Custom project fields are outside the interface.
+
+## Review and merge
+
+Record `version = flow.candidate(task_id)` for the PR. Publish trusted check
+runs on `version["candidate"]`, GitHub's test merge of the returned base and
+head. Run `flow.merge(task_id, version)` when ready. It checks both protected
+branches, current parents, publisher identities, results and applicable
+owner approvals. On `Blocked`, review the cause before retrying. Reuse the
+same task ID and version after an interrupted merge. Keep the task branch
+exclusive during cleanup. GitHub's REST ref deletion has no expected-SHA
+argument, and merge pins the head while strict branch protection must guard
+concurrent base changes. Issue read and update are also separate requests.
+Serialize writers and reconcile ambiguous responses before retrying.
+
+* Regular task PRs squash into staging. Sensitive tasks need an owner review.
+* For releases, sync a separate task and call `pull` with kind `release`
+  directly. Supply integration, regression and rollback evidence. The host
+  controls release readiness. Production needs an owner review and a merge commit.
+* For urgent fixes use `hotfix` in `start` and `pull`. After production merge,
+  call `pull` with `backmerge` on the same task and review a new candidate.
+  Resolve conflicts before retrying. Both PRs preserve merge commits.
+  Avoid auto-closing keywords in PRs and commits. Call `flow.finish(task_id)`
+  to close the issue after trusted checks pass on the resulting staging tip.
+
+## Remaining live verification
+
+An authorized disposable repository with main and staging, a Project V2
+and a trusted check publisher is required to verify actual API permissions,
+timeout visibility, project deduplication, rejection of direct pushes, stale
+check enforcement, review dismissal, Git ancestry and cleanup. Use
+`disposable=True` only for that fixture and explicitly authorize each
+protection update. The offline suite cannot certify those server behaviors.
