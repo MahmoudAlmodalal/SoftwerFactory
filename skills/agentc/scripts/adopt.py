@@ -142,3 +142,44 @@ def inspect_project(root: Path) -> dict:
                 path,
             )
     return {"evidence": evidence, "constraints": constraints, "conflicts": conflicts}
+
+
+def reconcile(plan, inventory):
+    """Attach evidence and ask again when the requested or observed stack changes."""
+    import hashlib
+    from interview import unresolved
+
+    answers = plan["answers"]
+    proposed = answers.get("stack")
+    observed = dict(inventory, proposed_stack=proposed, conflicts=[])
+    plan["observed"] = observed
+    conflicts = list(inventory["conflicts"])
+    if not unresolved(proposed):
+        requested = str(proposed).casefold()
+        for item in observed["evidence"]:
+            if item["kind"] not in ("technology", "decision"):
+                continue
+            value = item["value"]
+            if value in ("Node.js ecosystem", "Architecture decision record"):
+                continue
+            if re.search(r"(?<!\w)" + re.escape(value.casefold()) + r"(?![a-z])", requested):
+                continue
+            conflicts.append({
+                "reason": f"{value} ({item['source']}) → {proposed}",
+                "sources": [item["source"]],
+            })
+    decisions = answers.get("decisions", {})
+    if not isinstance(decisions, dict):
+        raise ValueError("Expected a conflict decision map")
+    for issue in conflicts:
+        basis = [issue, observed["constraints"], proposed]
+        key = "conflict-" + hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()[:16]
+        choice = decisions.get(key)
+        if choice is not None and choice not in ("preserve", "migrate"):
+            raise ValueError("Choose preserve or migrate for " + key)
+        observed["conflicts"].append(dict(issue, id=key, decision=choice))
+        if not choice and key not in answers.get("deferred", []):
+            prompt = ("Preserve or migrate?" if answers.get("conversation_language") == "en"
+                      else "نحافظ على الموجود أم نرحّل؟")
+            plan["questions"][key] = issue["reason"] + " — " + prompt
+    return plan

@@ -20,3 +20,9 @@ Pass strings for all ordinary fields. Comma-separated values work for lists. See
 - `reviews` — optional object keyed by diagram ID, each holding the strings risk and improve for a project-specific finding and test. Unspecified views show review prompts only.
 
 The preview returns current answers, missing questions, catalog matches and diagram options. Check the exact fields listed in questions. Use `--save` between rounds. A diagram-only review can generate views once their required facts and project name are known, even when unrelated interview questions remain.
+
+For existing projects, present each `observed.conflicts` item with its sources.
+A difference may be intentional. Save the owner's choice as
+`{"decisions":{"conflict-…":"preserve"}}` or `migrate` using the reported ID.
+Merge prior choices when sending a patch. The requested stack stays visible even
+when preserving the existing implementation. Revisit new IDs after changing inputs.

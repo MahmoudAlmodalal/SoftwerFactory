@@ -15,7 +15,7 @@ import planning
 import plugins
 import resolver
 import yaml
-from adopt import inspect_project
+from adopt import inspect_project, reconcile
 from diagrams import compare, draw, metadata, select
 from interview import BASE, FOLLOW, analyze
 
@@ -174,6 +174,13 @@ def generate(folder, plan, previous=None):
                 " → ".join(map(str, x)) if isinstance(x, list) else str(x) for x in v
             )
         lines.append(f"- **{labels.get(k, k)}** — {value}")
+    if plan.get("observed"):
+        observed = plan["observed"]
+        lines.extend(["", "## الواقع المرصود ومصادره", ""])
+        for fact in observed["evidence"] + observed["constraints"]:
+            lines.append(f"- {fact['value']} · {fact['source']}")
+        for item in observed["conflicts"]:
+            lines.append(f"- {item['reason']} · {item['decision'] or 'غير محسوم'}")
     lines.extend(["", "## مهارات وأدوات مرشحة دون تفعيل", ""])
     lines.extend(
         f"- {i['id']} — {i['responsibility']} ({i['reason']})"
@@ -366,6 +373,14 @@ def main():
         ]
     if args.diagrams:
         answers["diagrams"] = args.diagrams
+    inventory = inspect_project(root) if existing else None
+
+    def project_preview(values):
+        plan = preview(values)
+        if inventory and values.get("mode") != "new":
+            reconcile(plan, inventory)
+        return plan
+
     if args.interview:
         import wizard
 
@@ -373,17 +388,11 @@ def main():
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             put(state, dump(answers))
 
-        args.generate = wizard.run(answers, preview, save_round)
+        args.generate = wizard.run(answers, project_preview, save_round)
         args.save = True
     if args.feedback:
         args.plan = True
-    plan = preview(answers)
-    if existing and answers.get("mode") != "new":
-        plan["observed"] = inspect_project(root)
-        plan["observed"]["proposed_stack"] = answers.get("stack")
-        for i, conflict in enumerate(plan["observed"]["conflicts"]):
-            if not answers.get("decisions", {}).get(conflict["reason"]):
-                plan["questions"]["conflict-" + str(i)] = conflict["reason"]
+    plan = project_preview(answers)
     plan["menu"] = menu
     if args.plan:
         args.generate = True

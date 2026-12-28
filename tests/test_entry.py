@@ -65,3 +65,25 @@ class Entry(unittest.TestCase):
             self.assertTrue(resumed["observed"]["conflicts"])
             self.assertEqual(resumed["domain_pack"]["id"], "education")
             self.assertNotIn("stack", resumed["questions"])
+
+    def test_review_stack_difference_and_reopen_on_change(self):
+        with TemporaryDirectory() as tmp:
+            Path(tmp, "package.json").write_text('{"dependencies":{"react":"19"}}')
+
+            def call(data, *args):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, ".agents/skills/agentc/scripts/agentc.py",
+                     "--project", tmp, "--input", "-", *args], input=json.dumps(data).encode()
+                ))
+
+            first = call({"mode": "existing", "stack": "Vue"})
+            diff = first["observed"]["conflicts"][0]
+            self.assertIn(diff["id"], first["questions"])
+            self.assertEqual(diff["sources"], ["package.json"])
+            self.assertFalse(Path(tmp, ".agentc").exists())
+            call({"mode": "existing", "stack": "Vue",
+                  "decisions": {diff["id"]: "preserve"}}, "--save")
+            saved = call({})
+            self.assertEqual(saved["answers"]["stack"], "Vue")
+            self.assertNotIn(diff["id"], saved["questions"])
+            self.assertIsNone(call({"stack": "Angular"})["observed"]["conflicts"][0]["decision"])

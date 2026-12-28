@@ -48,7 +48,7 @@ def run(a, preview, save):
 
     def ask(key, question):
         print("\n" + question)
-        options = choices.get(key, [])
+        options = ["preserve", "migrate"] if key.startswith("conflict-") else choices.get(key, [])
         if options:
             print("  ".join(f"{i}. {x}" for i, x in enumerate(options, 1)))
         value = input(f"{key} > ").strip()
@@ -67,7 +67,12 @@ def run(a, preview, save):
             break
         seen.add(key)
         reply = ask(key, q[key])
-        if reply:
+        if reply and key.startswith("conflict-"):
+            while reply and reply not in ("preserve", "migrate"):
+                reply = ask(key, q[key])
+            if reply:
+                a.setdefault("decisions", {})[key] = reply
+        elif reply:
             a[key] = reply
             if key == "conversation_language":
                 english = reply == "en"
