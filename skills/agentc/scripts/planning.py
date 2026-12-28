@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import PurePosixPath
 
+from design_gate import fingerprint
+
 
 def schedule(a):
     features = a.get("features") or a.get("goal")
@@ -33,12 +35,19 @@ def schedule(a):
             raise ValueError("Feature ID invalid or repeated")
         if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
             raise ValueError("Use a list of dependency IDs")
+        for field in ("skills", "views"):
+            values = f.get(field, [])
+            if not isinstance(values, list) or any(
+                not isinstance(x, str) or not x.strip() for x in values
+            ) or len(values) != len(set(values)):
+                raise ValueError("Expected unique names for " + field)
         paths = f.get("allowed_paths", [])
         if not isinstance(paths, list) or any(
             not isinstance(x, str)
             or not x.strip()
             or PurePosixPath(x).is_absolute()
-            or ".." in PurePosixPath(x).parts
+            or {"..", ".git", ".agentc", ".agentc-data"} & set(PurePosixPath(x).parts)
+            or str(PurePosixPath(x)) != x
             or "\\" in x
             or x == "."
             for x in paths
@@ -48,6 +57,7 @@ def schedule(a):
             "deferred": bool(f.get("deferred")),
             "allowed_paths": paths,
             "skills": f.get("skills", []),
+            "views": f.get("views"),
             "id": key,
             "title": f["title"],
             "epic": f.get("epic") or a.get("goal") or a["name"],
@@ -283,7 +293,7 @@ def save(out, plan, work, previous, notes):
                 )
             ],
             "",
-            "## المتطلبات",
+            "## النسخة الأولى · MVP",
             *[
                 f"- {f['id']} · {f['title']} — {f['acceptance'] or 'يتطلب معيار قبول'}"
                 for f in board["features"]
@@ -317,6 +327,9 @@ def save(out, plan, work, previous, notes):
             for t in board["tasks"]
             if t["feature"] == f["id"]
         )
+    if "budget" in board:
+        roadmap.extend(["", "## توزيع الرموز", ""])
+        roadmap.extend(f"- {key} · {val}" for key, val in board["budget"].items())
     write("roadmap.md", roadmap)
     lines = [
         "# مراجعة المعمارية",
@@ -332,7 +345,7 @@ def save(out, plan, work, previous, notes):
         lines.append("لم تظهر ملاحظات ضمن القواعد المطبقة.")
     if previous:
         old = json.loads((previous / "plan.json").read_text())["answers"]
-        data("impact.json", impact(old, a))
+        data("impact.json", plan["impact"] if "impact" in plan else impact(old, a))
         changed = [k for k in sorted(set(old) | set(a)) if old.get(k) != a.get(k)]
 
         def diagrams(folder):
@@ -382,3 +395,62 @@ def save(out, plan, work, previous, notes):
         fp.write(
             "\n[المتطلبات](PRD.md) · [الخطة](roadmap.md) · [الفريق](team.md) · [المراجعة](architecture-review.md)\n"
         )
+
+
+def bind(plan, previous):
+    """Fingerprint task inputs and dependency revisions before any approval."""
+    work = plan["phase2"]
+    board = work["backlog"]
+    features = {f["id"]: f for f in board["features"]}
+    designs = plan["design_contracts"]
+    tasks = board["tasks"]
+    versions = {}
+    totals = dict(Planner=0, Developer=0, Reviewer=0, repairs=0)
+    for t in tasks:
+        f = features[t["feature"]]
+        names = f["views"] if f["views"] is not None else list(designs)
+        t["views"] = {key: designs[key]["revision"] for key in names if key in designs}
+        blockers = [field for field in ("acceptance", "tool", "token_ceiling") if not t[field]]
+        if plan["questions"] or plan.get("deferred"):
+            blockers.append("requirements")
+        if not names or set(names) - designs.keys():
+            blockers.append("views")
+        if any(not c["decision"] for c in plan.get("observed", {}).get("conflicts", [])):
+            blockers.append("conflict")
+        if t["role"] == "Developer" and not t["allowed_paths"]:
+            blockers.append("allowed_paths")
+        t["blockers"] = blockers
+        t["status"] = "draft" if blockers else "pending-approval"
+        t["revision"] = versions[t["id"]] = fingerprint({
+            "task": t, "dependencies": [versions[k] for k in t["depends"]],
+            "stack": plan["stack"], "platforms": plan["answers"].get("platforms"),
+            "constraints": {k: plan["answers"].get(k) for k in
+                            ("privacy", "decisions", "languages", "domain", "preserve")},
+        })
+        totals[t["role"]] += (t["token_ceiling"] or 0) - t["repair_reserve"]
+        totals["repairs"] += t["repair_reserve"]
+    board["budget"] = totals
+    board["revision"] = fingerprint(versions)
+    if not previous:
+        return
+    history = previous / "plan.json"
+    if history.is_symlink():
+        raise ValueError("Refusing linked plan history")
+    old = json.loads(history.read_text())
+    prior = old.get("phase2", {}).get("backlog", {})
+    old_versions = {t["id"]: t.get("revision") for t in prior.get("tasks", [])}
+    report = impact(old["answers"], plan["answers"])
+    changed = {t["feature"] for t in tasks if old_versions.get(t["id"]) != t["revision"]}
+    changed.update(set(report["affected"]) - features.keys())
+    report.update(
+        affected=sorted(changed),
+        preserved=sorted(features.keys() - changed),
+        recheck=["budget", "timeline", "interfaces", "tests"] if changed else [],
+        tests=[f["id"] + "-review" for f in features.values() if f["id"] in changed],
+        design_changes=sorted(k for k in set(designs) | set(old.get("design_contracts", {}))
+                              if designs.get(k) != old.get("design_contracts", {}).get(k)),
+        budget_before=prior.get("budget"), budget_after=totals,
+        waves_before={f["id"]: f["wave"] for f in prior.get("features", [])},
+        waves_after={k: f["wave"] for k, f in features.items()},
+    )
+    plan["impact"] = report

@@ -237,6 +237,7 @@ def main():
     parser.add_argument(
         "--diagrams", help="recommended, all, none or comma-separated IDs"
     )
+    parser.add_argument("--preview-plan", action="store_true", help="Read-only task and impact preview")
     parser.add_argument("--save", action="store_true")
     parser.add_argument(
         "--plan",
@@ -279,6 +280,10 @@ def main():
     parser.add_argument("--author-skill", type=Path)
     parser.add_argument("--verify-skill")
     args = parser.parse_args()
+    if args.preview_plan and any((args.generate, args.save, args.install, args.interview,
+                                  args.plan, args.feedback, args.update, args.author_skill,
+                                  args.probe_mcp, args.setup_mcp, args.online)):
+        parser.error("--preview-plan cannot be combined with actions")
     root = args.project.resolve(strict=True)
     home = Path.home()
     if args.author_skill:
@@ -404,9 +409,11 @@ def main():
     plan["menu"] = menu
     if args.plan:
         args.generate = True
+        if (root / ".agentc/plugins.lock").is_file() and hasattr(plugins, "active_components"):
+            plan["extensions"] = plugins.active_components(root)
     previous = None
     notes = []
-    if args.generate or args.install:
+    if args.generate or args.install or args.preview_plan:
         plan["phase2"] = {
             "skills": resolver.resolve(plan, root, home),
             "team": managers.team(plan, answers.get("routing", {}), home),
@@ -419,7 +426,7 @@ def main():
         options = {"update": True} if args.update else {}
         print(dump({"installed": resolver.install(plan, root, home, names, **options)}))
         return
-    if args.generate:
+    if args.generate or args.preview_plan:
         last = folder / "last-revision"
         if last.is_file() and not last.is_symlink():
             candidate = folder / last.read_text().strip()
@@ -442,6 +449,7 @@ def main():
         )
         work["findings"] = planning.review(plan, work["backlog"])
         managers.assign(work)
+        planning.bind(plan, previous)
     if args.generate or args.save:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         if args.generate:
