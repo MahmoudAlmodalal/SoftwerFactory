@@ -275,7 +275,8 @@ def verify(policy, revision, attempt, provider):
     if provider.current() != revision:
         return {"status": "stale", "merge_allowed": False}
     status = "passed" if result["merge_allowed"] else "failed"
-    return dict(result, mode="verified", audit=policy.record("check", status))
+    mode = "fixture" if getattr(provider, "fixture_only", False) else "verified"
+    return dict(result, mode=mode, audit=policy.record("check", status))
 
 
 def main():

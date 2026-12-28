@@ -89,3 +89,19 @@ the checkout for actual checks.
 The test provider simulates reviews and browser evidence. Live GitHub
 publication, independent model sessions and production browser services
 require separately authorized integrations.
+
+### Offline Chromium smoke
+
+`web_preview.SyntheticBrowser(provider, "working")` wraps a synthetic
+provider for the named built-in reservation page. The candidate ID is
+`synthetic-working`. Use `"broken"` and `synthetic-broken` to exercise the
+runtime exception and console error. No user URLs or HTML are accepted.
+Chromium's sandbox stays enabled, the context is offline, and the screenshot
+masks the guest's name. The provider discards the image on preview exit.
+Its report stays in fixture mode and cannot authorize GitHub publication.
+
+With Chromium, Node and the README's playwright-core installed, run
+
+```sh
+AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests -p test_web_preview.py
+```
