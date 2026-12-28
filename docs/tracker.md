@@ -88,3 +88,18 @@ timeout visibility, project deduplication, rejection of direct pushes, stale
 check enforcement, review dismissal, Git ancestry and cleanup. Use
 `disposable=True` only for that fixture and explicitly authorize each
 protection update. The offline suite cannot certify those server behaviors.
+
+## Existing work and trusted checks
+
+For a known AgentC issue use `flow.adopt("T44", 58)`. A mismatched marker or
+previous binding blocks import. Initial sync also recognizes the historical
+`<!-- AgentC T44 -->` marker. Review issue identity before importing.
+
+For a disposable repository use the exact check names `code`, `tests`,
+`security`, `acceptance`, `product` with trusted GitHub App IDs and a
+separate publisher credential with Checks write. Only an operator holding
+the evaluator result may call `flow.publish(task, report, policy, acceptance)`.
+Never deserialize worker claims into this interface. Pass the current operator
+pins to `flow.merge(task, version, policy=policy, acceptance=acceptance)`.
+The external check ID binds the pins to the candidate. Publication reconciles
+a lost response by looking for that ID before retrying.

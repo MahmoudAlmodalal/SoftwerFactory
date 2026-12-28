@@ -1,10 +1,14 @@
 """Single-writer GitHub workflow. Keep task state in operator-owned storage."""
 
+import hashlib
 import json
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+GATES = {"code", "tests", "security", "acceptance", "product"}
 
 
 class Blocked(RuntimeError):
@@ -58,6 +62,7 @@ class GitHub:
                 method == "POST"
                 and (
                     path in {"issues", "pulls"}
+                    or path == "check-runs" and self.disposable and data["name"] in GATES
                     or path == "git/refs"
                     and re.fullmatch("refs/heads/" + branch, data["ref"])
                 )
@@ -144,6 +149,19 @@ class Tracker:
         Path(stream.name).replace(self.root / (record["task"] + ".json"))
         return record
 
+    def adopt(self, task, number):
+        """Import a verified existing AgentC work item without creating one."""
+        record = self._load(task)
+        if type(number) is not int or number < 1 or record.get("issue", number) != number:
+            raise Blocked("Invalid binding")
+        issue = self.api.request("GET", f"issues/{number}")
+        if ("pull_request" in issue or issue["number"] != number or
+                f"<!-- AgentC {task} -->" not in (issue.get("body") or "").splitlines()):
+            raise Blocked("Task marker mismatch")
+        record["issue"] = number
+        self._save(record)
+        return self.sync(task, issue["title"])
+
     def offline(self, task, state):
         record = self._load(task)
         if "updated" not in record or state not in {"open", "closed"}:
@@ -165,7 +183,8 @@ class Tracker:
                     i
                     for i in issues
                     if "pull_request" not in i
-                    and (i.get("body") or "").startswith(marker)
+                    and ((i.get("body") or "").startswith(marker)
+                         or f"<!-- AgentC {task} -->" in (i.get("body") or "").splitlines())
                 ]
             )
             if issue is None:
@@ -386,7 +405,38 @@ class Tracker:
             raise Blocked("Stale merge candidate")
         return {"head": head, "base": base, "candidate": sha}
 
-    def _passed(self, sha):
+    def publish(self, task, report, policy, acceptance):
+        """Trusted operator only. Publish a verified evaluator receipt."""
+        version = self.candidate(task)
+        revision = dict(version, policy=policy, acceptance=acceptance)
+        if (not policy or not acceptance or report.get("mode") != "verified"
+                or report.get("revision") != revision or set(self.checks) != GATES
+                or set(report.get("gates", {})) != GATES
+                or not set(report["gates"].values()) <= {"passed", "failed"}):
+            raise Blocked("Expected five current evaluator results")
+        sha = version["candidate"]
+        identity = hashlib.sha256(json.dumps(revision, sort_keys=True).encode()).hexdigest()
+        existing = self.api.request("GET", f"commits/{sha}/check-runs")["check_runs"]
+        for name, status in sorted(report["gates"].items()):
+            conclusion = "success" if status == "passed" else "failure"
+            match = _one([r for r in existing if r["name"] == name
+                          and (r.get("app") or {}).get("id") == self.checks[name]
+                          and r.get("external_id") == identity])
+            if match:
+                if match["conclusion"] != conclusion:
+                    raise Blocked("Inconsistent gate replay")
+                continue
+            if self.candidate(task) != version:
+                raise Blocked("Candidate changed")
+            run = self.api.request("POST", "check-runs", {
+                "head_sha": sha, "name": name, "external_id": identity,
+                "status": "completed", "conclusion": conclusion,
+            })
+            if (run.get("app") or {}).get("id") != self.checks[name]:
+                raise Blocked("Untrusted publisher")
+        return dict(version, external_id=identity)
+
+    def _passed(self, sha, identity=None):
         runs = self.api.request("GET", f"commits/{sha}/check-runs")["check_runs"]
         for name, app in self.checks.items():
             run = _one(
@@ -398,6 +448,7 @@ class Tracker:
             )
             if (
                 not run
+                or (identity is not None and run.get("external_id") != identity)
                 or run["status"] != "completed"
                 or run["conclusion"] != "success"
             ):
@@ -414,7 +465,7 @@ class Tracker:
         ):
             raise Blocked("Current owner approval required")
 
-    def merge(self, task, version):
+    def merge(self, task, version, *, policy=None, acceptance=None):
         record = self._open(task)
         path = f"pulls/{record['pr']}"
         pr = self.api.request("GET", path)
@@ -428,7 +479,13 @@ class Tracker:
             self._protected()
             if version != self.candidate(task):
                 raise Blocked("Review the new candidate")
-            self._passed(version["candidate"])
+            identity = None
+            if set(self.checks) == GATES:
+                if not policy or not acceptance:
+                    raise Blocked("Current policy and acceptance required")
+                revision = dict(version, policy=policy, acceptance=acceptance)
+                identity = hashlib.sha256(json.dumps(revision, sort_keys=True).encode()).hexdigest()
+            self._passed(version["candidate"], identity)
             if record["base"] == "main" or record.get("sensitive"):
                 self._approved(record, version["head"])
             if (
