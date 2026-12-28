@@ -37,3 +37,6 @@ monitor.sync(incident, flow)
 ```sh
 python3 -B -m unittest discover -s tests -p 'test*monitoring*.py'
 ```
+
+إذا تغيّر الإصدار بعد العيّنة السليمة وقبل إغلاق تذكرة GitHub، ستتوقف
+المزامنة عن الإغلاق إلى أن يؤكّد مصدر النشر أن الإصلاح المطابق ما زال نشطاً.

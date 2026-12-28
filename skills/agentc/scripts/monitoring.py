@@ -199,6 +199,8 @@ class Monitor:
                         or change.get("pr") != ticket.get("pull_request")):
                     raise PermissionError("Missing matching repair merge")
                 if record["state"] != "closed":
+                    if ticket["fix"] != self.live():
+                        raise PermissionError("Repair no longer deployed")
                     self._authorize()
                     if not self.policy.request(self.actor, *grant)["allowed"]:
                         raise PermissionError("Incident export revoked")

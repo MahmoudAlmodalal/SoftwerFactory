@@ -1,0 +1,139 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import test_quality_integration
+import test_tracker
+from policy import Policy
+import quality
+import quality_cli
+import tracker
+
+
+def invoke(argv, code=0):
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        status = quality_cli.main([str(x) for x in argv] + ["--json"])
+    if status != code:
+        raise AssertionError((status, output.getvalue()))
+    return json.loads(output.getvalue())
+
+
+class StatusTests(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        base = Path(root.name)
+        self.project = base / "project"
+        self.project.mkdir()
+        self.flow = tracker.Tracker(base / "tracker", test_tracker.Remote())
+        self.flow.sync("T1", "private issue title")
+        self.flow.start("T1", "fix")
+        self.flow.api.refs["fix/T1"] = "h"
+        self.row = self.flow.pull("T1", "fix", scope="private scope", evidence="private",
+                                  risks="none", missing="checks")
+        self.args = ["github", "status", "--project", self.project,
+                     "--state", self.flow.root, "--repo", "org/demo", "--project-id", "P1"]
+
+    def test_cached_status_redacts_and_requires_matching_scope(self):
+        self.flow.offline("T1", "closed")
+        with patch("subprocess.run") as run:
+            result = invoke(self.args)
+            self.assertEqual(result["mode"], "cached")
+            self.assertNotIn("private", str(result))
+            row, = result["tasks"]
+            self.assertEqual((row["issue"], row["branch"], row["pr"], row["pending"]),
+                             (7, "fix/T1", 10, "closed"))
+            invoke(self.args + ["--project-id", "P2"], 2)
+            invoke(self.args + ["--task", "../invalid"], 2)
+            invoke(self.args + ["--project", self.flow.root], 2)
+            run.assert_not_called()
+
+    def test_live_status_checks_grant_before_every_get_and_never_syncs(self):
+        policy = Policy(self.project.parent / "store", self.project)
+        policy.configure("owner", "v1")
+        scope = quality_cli.status_scope(self.row)
+        args = self.args + ["--store", policy.vault.parent, "--task", "T1",
+                            "--actor", "owner", "--live"]
+        with patch("subprocess.run") as run:
+            invoke(args, 2)
+            run.assert_not_called()
+            policy.approve("owner", *scope)
+            api = self.flow.api
+            def read(command, **kwargs):
+                self.assertEqual(command[-2], "GET")
+                self.assertIsNone(kwargs["input"])
+                path = command[-1].removeprefix("repos/org/demo/")
+                if run.call_count == 4:
+                    policy.revoke("owner", *scope)
+                return subprocess.CompletedProcess(command, 0, json.dumps(api.request("GET", path)))
+            run.side_effect = read
+            row, = invoke(args)["tasks"]
+            self.assertEqual((row["branch_tip"], row["pr_state"]), ("h", "open"))
+            invoke(args, 2)
+            self.assertEqual(run.call_count, 4)
+            self.assertEqual(self.flow._load("T1"), self.row)
+
+
+class VerificationTests(unittest.TestCase):
+    def setUp(self):
+        fixture = test_quality_integration.LocalGateTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        root = fixture.repo.parent
+        project = root / "project"
+        project.mkdir()
+        self.policy = Policy(root / "operator", project)
+        self.policy.configure("owner", "v1")
+        fixture.repo.chmod(0o700)
+        fixture.policy = self.policy
+        fixture.contract["cases"][0]["data"] = {"path": "settings.json", "key": "capacity"}
+        provider = fixture.provider()
+        provider._scenario = quality_cli.file_scenario
+        pin = quality.seal(self.policy, fixture.contract, fixture.base, fixture.head, provider)
+        fixture.revision.update(acceptance=pin["acceptance"])
+        refs = {k: "refs/agentc/" + k for k in ("head", "base", "candidate")}
+        for k, ref in refs.items():
+            fixture.git("update-ref", ref, fixture.revision[k])
+        self.fixture = fixture
+        self.plan = dict(mirror=str(fixture.repo), refs=refs, checks=fixture.commands,
+                         evaluator="operator", revision=fixture.revision, attempt=1,
+                         reviews={"combined": fixture.review(fixture.revision, "combined", {})})
+        self.path = self.policy.vault / "quality-T1.json"
+        self.args = ["quality", "verify", "--project", project,
+                     "--store", self.policy.vault.parent, "--task", "T1", "--actor", "owner"]
+        self.approve()
+
+    def approve(self):
+        self.path.write_text(json.dumps(self.plan))
+        self.policy.approve("owner", *quality_cli.verify_scope("T1", self.plan))
+
+    def test_verify_real_commands_on_merge_and_handle_stale_inputs(self):
+        self.fixture.value.write_text("private uncommitted text")
+        result = invoke(self.args)
+        self.assertEqual(result["gates"], dict.fromkeys(quality.CHECKS, "passed"))
+        self.assertFalse(result["merge_allowed"])
+        self.assertNotIn("capacity", str(result))
+        self.fixture.git("update-ref", self.plan["refs"]["head"], self.fixture.base)
+        self.assertEqual(invoke(self.args, 1)["status"], "stale")
+        self.policy.configure("owner", "v2")
+        invoke(self.args, 2)
+        self.approve()
+        self.assertEqual(invoke(self.args, 1)["status"], "stale")
+
+    def test_reject_modified_plan_or_findings_and_escalate_third_failure(self):
+        self.plan.update(attempt=3, reviews={})
+        self.path.write_text(json.dumps(self.plan))
+        with patch("quality.isolated_check") as check:
+            invoke(self.args, 2)
+            check.assert_not_called()
+        self.approve()
+        result = invoke(self.args, 1)
+        self.assertEqual(result["status"], "escalate")
+        self.assertEqual(result["failed"]["acceptance"], ["combined"])
+        self.assertFalse(result["merge_allowed"])

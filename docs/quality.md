@@ -155,3 +155,70 @@ report = quality.verify(policy, current_revision(), attempt, provider)
 
 Run `python3 -B -m unittest discover -s tests -p test_quality_integration.py`
 for disposable Git merge tests with isolated commands and synthetic reviews.
+
+## فحص مرشّح Git من الطرفية
+
+```sh
+./agentc quality verify --project "$PROJECT" --store "$STORE" --actor "$ACTOR" --task T51 --json
+```
+
+ينفّذ هذا الفحص أوامر حقيقية في عزل Linux على نسخة منفصلة من ملفات مرشّح الدمج لكل
+فحص. تُقرأ الخطة وفحوص القبول والمراجعات من مخزن المنسق الخاص. التقييم المحلي
+لا ينشر إلى GitHub ولا يمنح إذن الدمج. يعيد الأمر الرمز صفر عند نجاح الفحوص،
+و١ عند فشل بوابة أو تغيّر نسخة، و٢ عند تعذّر التنفيذ. احذف `--json` للتقرير العربي.
+استخدم `Handoff.verify` عند الحاجة إلى نسخة GitHub الحالية وأدلة المراجعة الحية.
+
+The coordinator authenticates the actor, fixes the project and store, and owns
+a private (0700) Git mirror outside the project. Before dispatch, use
+`quality.seal` with `LocalProvider(..., scenario=quality_cli.file_scenario)`.
+This reader supports a UTF-8 file case with data `{"path":"message.txt"}`
+or a top-level JSON value with `{"path":"settings.json","key":"capacity"}`.
+For behavioral acceptance, device or browser evidence use a dedicated provider.
+The CLI cannot substitute a check command for a browser's page error log or preview.
+
+After fetching and independently checking the mirror, the trusted coordinator
+writes one plan to its vault. Use the actual task counter, current policy,
+sealed acceptance pin and authenticated independent review rows described above.
+Never import arbitrary commands, attempts, review rows or identities from the worker.
+
+```python
+import json
+from quality_cli import verify_scope
+
+task = "T51"
+plan = dict(
+    mirror=str(mirror), evaluator=evaluator_id, attempt=attempt,
+    revision=revision, checks=commands, reviews=reviews_by_role, timeout=10,
+    refs=dict(base="refs/heads/staging", head="refs/heads/feat/T51",
+              candidate=f"refs/pull/{pr_number}/merge"),
+)
+path = policy.vault / f"quality-{task}.json"
+with path.open("x", encoding="utf-8") as stream:
+    json.dump(plan, stream)
+# After independent owner approval of this exact plan
+policy.approve(actor, *verify_scope(task, plan))
+```
+
+Use a single coordinator writer and archive the prior plan before replacing it.
+Each change to the plan requires a matching approval. The CLI reads the named
+refs, rechecks policy, approval and plan before and after evaluation, and
+requires ordered parents of the pinned candidate. It only runs local checks.
+It does not start a repair, allocate another attempt or change subscription budgets.
+
+### معاينة موقع التسليم الثابت
+
+لعقد ويب مع `preview=true` وموارد Chromium وPlaywright المذكورة أعلاه،
+أضف هذا الحقل إلى الخطة **قبل** اعتماد بصمتها.
+
+```python
+plan["static_preview"] = dict(index_sha256=approved_page_sha256, version=2)
+```
+
+يقرأ `StaticBrowser` ملف `handover/index.html` من كائن Git المثبّت للمرشّح.
+يجب أن يطابق بصمة الصفحة المعتمدة، وألا يتجاوز ٢٥٦ كيبيبايت وأن يلتزم
+ببنية HTML النصية في [دليل التشغيل](operations.md). يعمل Chromium في سياق
+مؤقت مع عزل المتصفح ومنع الشبكة وJavaScript الخاص بالصفحة. يفحص ظهور
+عنوان الإصدار وأخطاء الصفحة وسجل المتصفح، ويخفي النصوص قبل التقاط الصورة.
+يُحتفظ ببصمة الصورة وحدها بعد إغلاق المعاينة. لا تُعفي هذه المعاينة من
+فحوص الرحلة وإمكانية الوصول والأداء. تحتاج التطبيقات التفاعلية إلى مزوّد
+مستقل. لا تُقبل روابط عامة أو صفحة تُقرأ من نسخة العمل القابلة للتعديل.
