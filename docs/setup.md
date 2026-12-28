@@ -59,3 +59,9 @@ Run upgrade from the new checkout. Keep the earlier checkout to roll back with t
 python3 setup_agentc.py uninstall --project "$P"
 python3 setup_agentc.py uninstall --project "$P" --apply
 ```
+
+## تأهيل الحزمة | Package qualification
+
+استخدم `python3 qualify.py --output /path/to/new-directory` من جذر المصدر لإنشاء أرشيف واختبار تثبيت نظيف في مشروعين. لا تنشر الحزمة بهذا الأمر. تتطلب المراجعة إيصالات مستقلة مرتبطة ببصمة الأرشيف. يرفض الفحص ملفات التشغيل الإضافية بما فيها نسخ Python المخبأة. استخدم الخيار `-B` عند استدعاء Python داخل النسخة المثبتة.
+
+Run the command above from the source checkout to produce a repeatable ZIP and a list of missing evidence. For a release review, the trusted coordinator calls `qualify.rehearse(lookup)`. Its lookup(digest, requirement) callback reads authenticated records from outside the checkout and returns None or a record with the exact digest, requirement, distinct authenticated author and reviewer IDs, and boolean checks named by REQUIREMENTS. Verify host sessions, both end-to-end journeys, licenses, support scope, measured pilot and a protected skill change independently. Keep the previous archive and hash for rollback. The decision only indicates readiness for human review. Additional runtime files including bytecode block upgrade. Use Python's -B option in installed snapshots.

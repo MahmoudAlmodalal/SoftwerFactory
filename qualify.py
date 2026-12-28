@@ -16,6 +16,10 @@ from setup_agentc import ROOT, package
 def build():
     _, files = package(["codex", "claude"])
     files["setup_agentc.py"] = (ROOT / "setup_agentc.py").read_bytes()
+    for name in ("CHANGELOG.md", "CONTRIBUTING.md", "README.md",
+                 "examples/clinic.json", "examples/clinic-roadmap.json"):
+        if (ROOT / name).is_file():
+            files[name] = (ROOT / name).read_bytes()
     for doc in [
         "setup",
         "quality",
@@ -34,7 +38,43 @@ def build():
     return buf.getvalue()
 
 
-def rehearse():
+REQUIREMENTS = {
+    "subscription-benchmark": ("measured", "matched", "independent", "advance"),
+    "live-host-validation": ("codex", "claude", "gallery", "resume", "upgrade"),
+    "disposable-github-and-release": (
+        "new", "existing", "scope-change", "github", "test-deploy",
+        "interrupt", "restore", "handover",
+    ),
+    "license-review": ("apache-2.0", "dependencies", "support", "rollback"),
+    "protected-self-update": (
+        "branch", "review", "five-gates", "self-approval-denied", "policy-protected",
+    ),
+}
+
+
+def pending(archive, lookup):
+    """Read only authenticated coordinator receipts from outside the package."""
+    digest = hashlib.sha256(archive).hexdigest()
+    with ZipFile(io.BytesIO(archive)) as z:
+        names = set(z.namelist())
+    missing = []
+    for key, checks in REQUIREMENTS.items():
+        receipt = lookup(digest, key) if lookup else None
+        if (
+            not receipt or receipt.get("digest") != digest
+            or receipt.get("requirement") != key
+            or not receipt.get("reviewer")
+            or not receipt.get("author")
+            or receipt["reviewer"] == receipt["author"]
+            or not all(receipt.get("checks", {}).get(c) is True for c in checks)
+        ):
+            missing.append(key)
+    if not {"LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "docs/setup.md"} <= names:
+        missing.append("distribution-docs")
+    return missing
+
+
+def rehearse(lookup=None):
     archive = build()
     if build() != archive:
         raise ValueError("Package changed during rehearsal")
@@ -102,19 +142,14 @@ def rehearse():
                 raise ValueError("Unexpected project changes")
         if build() != archive:
             raise ValueError("Protected sources changed")
+    remaining = pending(archive, lookup)
     return archive, {
         "projects": modes,
         "repeatable": True,
         "protected_sources_unchanged": True,
         "digest": hashlib.sha256(archive).hexdigest(),
-        "decision": "hold",
-        "pending": [
-            "subscription-benchmark",
-            "live-host-validation",
-            "disposable-github-and-release",
-            "license-review",
-            "protected-self-update",
-        ],
+        "decision": "hold" if remaining else "ready-for-review",
+        "pending": remaining,
     }
 
 
