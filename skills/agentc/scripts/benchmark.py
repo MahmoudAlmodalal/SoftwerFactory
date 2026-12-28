@@ -348,11 +348,15 @@ def report(data):
         s: pair([case for case in CASES if CASES[case][0] == s])
         for s, _ in CASES.values()
     }
+    outcome = decision(overall)
+    if (data["kind"] == "measured" and outcome == "advance"
+            and any(row["security_failures"] is None for row in overall.values())):
+        outcome = "unresolved"
     return dict(
         **{k: data[k] for k in permitted if k not in arms},
         overall=overall,
         specialties=specialties,
-        decision=decision(overall),
+        decision=outcome,
         receipts=receipts,
         uncertainty="Small correlated sample from one project",
         exclusions=["Client repositories lack authorization"],

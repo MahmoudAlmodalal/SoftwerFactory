@@ -119,8 +119,11 @@ class BenchmarkCommand(unittest.TestCase):
             self.policy.revoke("owner", "benchmark", "test-1", fingerprint(self.plan))
             return self.execute(*args)
 
+        def unexpected_review(*args):
+            self.fail("Revoked consent must prevent external review")
+
         with self.assertRaises(PermissionError):
-            self.consume(revoke)
+            cli.consume(self.policy, "owner", "test-1", lambda _: True, revoke, unexpected_review)
         self.assertEqual(self.calls, ["baseline"])
         self.assertEqual(self.command("report", "--trial", "test-1")["state"], "reconcile")
         self.approve()
@@ -168,6 +171,9 @@ class BenchmarkCommand(unittest.TestCase):
         self.assertEqual(report["decision"], "UNRESOLVED")
         self.assertEqual(report["overall"]["baseline"]["security_failures"], 2)
         self.assertEqual(report["overall"]["baseline"]["repairs"], 1)
+        self.assertEqual(benchmark.report(data)["decision"], "advance")
+        del run["attempts"][0]["security_failures"]
+        self.assertEqual(benchmark.report(data)["decision"], "unresolved")
         run["version"] = "v2"
         self.path.write_text(json.dumps(data))
         self.command("report", str(self.path), code=2)

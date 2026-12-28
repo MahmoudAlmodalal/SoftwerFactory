@@ -84,6 +84,7 @@ def consume(policy, actor, trial, ready, execute, attest):
 
     def verify(request, candidate, run):
         run_id = run["run"]
+        authorize(request)
         receipt = attest(request.copy(), candidate, run)
         if not benchmark.label(receipt):
             raise ValueError("Missing independent evaluation")
@@ -106,8 +107,6 @@ def consume(policy, actor, trial, ready, execute, attest):
                                  authorize, launch, verify, skill=cfg.get("skill"))
         authorize(None)
         result = dict(report, decision=report["decision"].upper())
-        if any(v["security_failures"] is None for v in report["overall"].values()):
-            result["decision"] = "UNRESOLVED"
         state = "completed"
     except benchmark.UnauthorizedAction:
         state = "stopped"
