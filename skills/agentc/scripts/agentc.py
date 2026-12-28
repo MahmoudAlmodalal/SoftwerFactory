@@ -134,6 +134,8 @@ def generate(folder, plan, previous=None):
         raise ValueError(
             "Set name and diagrams, then resolve missing diagram facts before generating."
         )
+    if "design_contracts" not in plan:
+        plan["design_contracts"] = design_contracts(folder, plan)
     out = Path(mkdtemp(prefix="revision-", dir=folder))
     labels = {
         "name": "الاسم",

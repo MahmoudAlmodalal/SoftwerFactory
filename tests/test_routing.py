@@ -242,3 +242,20 @@ for line in sys.stdin:
                 managers.fallback(
                     task, proposal, dict(accounts, claude=dict(active, **invalid))
                 )
+
+    def test_public_connector_choice_is_bound_and_redacted(self):
+        import subprocess
+
+        op = {"project": "client", "task": "read", "scope": "ticket:read"}
+        row = {"id": "primary", "project": "client", "kind": "CLI", "task": "read",
+               "scopes": ["ticket:read", "ticket:write"], "connected": True,
+               "authorized": True, "context_cost": 10, "reliability": 1,
+               "secret": "sensitive"}
+        spec = self.home / "request.json"
+        cmd = [sys.executable, "skills/agentc/scripts/agentc.py", "--choose-connector", str(spec)]
+        spec.write_text(json.dumps({"operation": op, "candidates": [row]}))
+        chosen = json.loads(subprocess.check_output(cmd))
+        self.assertEqual(chosen, {"id": "primary", "kind": "CLI", "project": "client",
+                                  "task": "read", "scopes": ["ticket:read"]})
+        spec.write_text(json.dumps({"operation": op, "candidates": [row, row]}))
+        self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
