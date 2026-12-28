@@ -12,14 +12,21 @@ small,summary{color:#576860}summary{cursor:pointer}h2{font-size:19px;margin:12px
 <header><strong>AgentC　/　دليل التقييم</strong><h1>كتالوج التخصصات</h1>
 <p>ابحث عن مسؤولية أو أداة أو دور. الاختبارات المعروضة مقترحة. وجود مهارة محلياً لا يثبت مطابقتها للمصدر أو اجتيازها للفحص.</p>
 <a href="catalog.yaml">سجل YAML</a>　<a href="docs/catalog-report.md">تقرير الفجوات والبدائل</a>　<a href="factory-research.html">بحث المستودعات</a></header>
-<nav><input type="search" aria-label="بحث" placeholder="ابحث عن أداة أو مسؤولية"><select aria-label="القسم"><option value="">كل التخصصات</option></select><select aria-label="الحالة"><option value="">كل الحالات</option></select><select aria-label="النوع"><option value="">كل الأنواع</option></select><label><input type="checkbox"> محلي فقط</label><button>مسح الفلاتر</button><strong aria-live="polite"></strong></nav><main></main>
+<nav><input type="search" aria-label="بحث" placeholder="ابحث عن أداة أو مسؤولية"><select aria-label="القسم"><option value="">كل التخصصات</option></select><select aria-label="الحالة"><option value="">كل الحالات</option></select><select aria-label="النوع"><option value="">كل الأنواع</option></select>
+<select aria-label="المنصة"><option value="">كل المنصات</option></select>
+<select aria-label="الإصدار"><option value="">كل الإصدارات</option></select>
+<select aria-label="الدعم"><option value="">كل مستويات الدعم</option><option value="planning">تخطيط فقط</option><option value="execution">تنفيذ مثبت</option><option value="gap">فجوة</option></select>
+<label><input type="checkbox"> محلي فقط</label><button>مسح الفلاتر</button><strong aria-live="polite"></strong></nav><main></main>
 <script>
 const data=__DATA__;
 const statuses={discovered:'مكتشف',candidate:'مرشح',verified:'مفحوص',approved:'معتمد',alternative:'بديل',rejected:'مرفوض',missing:'ناقص'};
-const [q,local]=document.querySelectorAll('input'),filters=[...document.querySelectorAll('select')],keys=['category','status','kind'];
-filters.forEach((el,i)=>{for(const key of [...new Set(data.map(d=>d[keys[i]]))].sort())el.add(new Option(statuses[key]||key,key))});
+const dimensions={platform:'المنصة',language:'اللغة',framework:'الإطار',version:'الإصدار',environment:'البيئة'};
+const support={planning:'تخطيط فقط',execution:'تنفيذ مثبت',gap:'فجوة'};
+const [q,local]=document.querySelectorAll('input'),filters=[...document.querySelectorAll('select')],keys=['category','status','kind','platform','version','support'];
+function field(d,i){const key=keys[i];return key in dimensions?d.target?.[key]:d[key]}
+filters.forEach((el,i)=>{if(keys[i]==='support')return;for(const key of [...new Set(data.map(d=>field(d,i)).filter(Boolean))].sort())el.add(new Option(statuses[key]||key,key))});
 function render(){
- const list=data.filter(d=>(!local.checked||d.local)&&filters.every((el,i)=>!el.value||d[keys[i]]===el.value)&&Object.values(d).join(' ').toLowerCase().includes(q.value.trim().toLowerCase()));
+ const list=data.filter(d=>(!local.checked||d.local)&&filters.every((el,i)=>!el.value||field(d,i)===el.value)&&[...Object.values(d),...Object.values(d.target||{})].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()));
  document.querySelector('nav strong').textContent=list.length+' / '+data.length;
  const main=document.querySelector('main');main.replaceChildren();
  function add(parent,tag,str){const el=document.createElement(tag);el.textContent=str;parent.append(el);return el}
@@ -30,6 +37,9 @@ function render(){
  add(card,'h2',d.responsibility);
  add(card,'code',d.id).dir='ltr';
  add(card,'p',d.role).dir='ltr';
+ add(card,'strong',support[d.support]);
+ add(card,'p',Object.entries(dimensions).filter(([k])=>d.target?.[k]).map(([k,label])=>label+' '+d.target[k]).join(' · ')||'النطاق غير محدد');
+ if(d.support==='execution')add(card,'a','دليل الاختبار').href=d.evidence;
  const more=add(card,'details','');add(more,'summary','الاختبار المقترح والمصدر');
  add(more,'p',d.proposed_test);
  if(d.source){const a=add(more,'a',d.source.slice(19));a.href=d.source;a.dir='ltr';a.target='_blank';a.rel='noopener'}
@@ -37,7 +47,7 @@ function render(){
  add(more,'p','ترخيص المستودع المعلن — '+(d.repository_license||'غير محدد'));
  add(more,'p','ترخيص المكوّن — '+(d.license||'قيد التحقق'));
  }
- if(!list.length)main.textContent='لا توجد نتائج. جرّب إزالة أحد الفلاتر.';
+ if(!list.length)main.textContent='لا توجد نتائج. اطلب تجهيز تخصص وحدّد المسؤولية والمنصة والإصدار والبيئة المطلوبة.';
 }
 document.querySelector('nav').oninput=render;
 document.querySelector('button').onclick=()=>{q.value='';local.checked=false;filters.forEach(el=>el.value='');render()};

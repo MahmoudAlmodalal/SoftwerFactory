@@ -1,4 +1,5 @@
 schema: 1
+reviewed_on: "2026-12-28"
 entries:
   - id: "grilling"
     category: "discovery"
@@ -86,6 +87,7 @@ entries:
     permissions: null
     proposed_test: "تصميم نموذج بالعربية والإنجليزية يشمل أخطاء الإدخال"
   - id: "react-best-practices"
+    target: {platform: web, framework: React, version: "19", language: JavaScript, environment: Chromium}
     category: "frontend"
     responsibility: "تطوير React"
     role: "Frontend engineer"
@@ -103,6 +105,7 @@ entries:
     permissions: null
     proposed_test: "تحديث قائمة دون فقدان اختيار المستخدم"
   - id: "django-package-per-layer"
+    target: {platform: server, framework: Django, version: "5.2", language: Python, environment: Linux}
     category: "backend"
     responsibility: "تنظيم وحدات Django"
     role: "Backend engineer"
@@ -120,6 +123,7 @@ entries:
     permissions: null
     proposed_test: "تقسيم وحدة مع اجتياز اختبارات السلوك الحالية"
   - id: "expo-native-ui"
+    target: {platform: mobile, framework: Expo, version: "52", language: TypeScript, environment: simulator}
     category: "mobile"
     responsibility: "واجهة Expo"
     role: "Mobile engineer"
@@ -137,6 +141,7 @@ entries:
     permissions: null
     proposed_test: "عرض شاشة على نظامين مع تكبير الخط"
   - id: "tauri-skills"
+    target: {platform: desktop, framework: Tauri, version: "2", language: Rust, environment: Linux}
     category: "desktop"
     responsibility: "تطوير Tauri"
     role: "Desktop engineer"
@@ -154,6 +159,7 @@ entries:
     permissions: null
     proposed_test: "تحديد مهارة فرعية ثم اختبار تثبيت وتشغيل نظيف"
   - id: "supabase-postgres-best-practices"
+    target: {platform: PostgreSQL, version: "16", language: SQL, environment: local}
     category: "database"
     responsibility: "تحسين PostgreSQL"
     role: "Database engineer"
@@ -205,6 +211,7 @@ entries:
     permissions: null
     proposed_test: "كشف صف مكرر في بيانات اصطناعية"
   - id: "agent-skill-godot"
+    target: {platform: desktop, framework: Godot, version: "4", language: GDScript, environment: Linux}
     category: "gaming"
     responsibility: "تطوير Godot"
     role: "Game developer"
@@ -222,6 +229,7 @@ entries:
     permissions: null
     proposed_test: "التحقق من حركة جسم وتصادمه في مشهد بسيط"
   - id: "esp32-firmware-engineer-skill"
+    target: {platform: ESP32, environment: hardware}
     category: "embedded"
     responsibility: "برمجيات ESP32"
     role: "Firmware engineer"
@@ -239,6 +247,7 @@ entries:
     permissions: null
     proposed_test: "بناء مثال قراءة حساس والتحقق على لوحة اختبار"
   - id: "agentic-solidity-foundry-skill"
+    target: {platform: EVM, framework: Foundry, language: Solidity, environment: local}
     category: "blockchain"
     responsibility: "تطوير Solidity"
     role: "Contract developer"
@@ -307,6 +316,7 @@ entries:
     permissions: null
     proposed_test: "مراجعة سياسة صلاحيات تجريبية وتوثيق المخالفات"
   - id: "deploy-with-vercel"
+    target: {platform: Vercel, environment: preview}
     category: "devops"
     responsibility: "نشر معاينة Vercel"
     role: "Release engineer"
@@ -392,6 +402,7 @@ entries:
     permissions: null
     proposed_test: "عزل سبب فشل صفحة رغم نجاح البناء"
   - id: "chrome-devtools-mcp"
+    target: {platform: web, environment: Chromium}
     category: "performance"
     responsibility: "قياس أداء المتصفح"
     role: "Performance engineer"
@@ -409,6 +420,7 @@ entries:
     permissions: null
     proposed_test: "قياس تحميل صفحة محلية ثلاث مرات"
   - id: "web-design-guidelines"
+    target: {platform: web}
     category: "accessibility"
     responsibility: "مراجعة الوصول للويب"
     role: "Accessibility reviewer"
@@ -443,6 +455,7 @@ entries:
     permissions: null
     proposed_test: "تمييز بلاغين مكررين دون تغيير تذاكر فعلية"
   - id: "codex-delegate"
+    target: {platform: Codex}
     category: "orchestration"
     responsibility: "تفويض مهمة إلى Codex"
     role: "Coordinator"
@@ -460,6 +473,7 @@ entries:
     permissions: null
     proposed_test: "استلام فرق ملفات وحالة خروج من مهمة معزولة"
   - id: "claude-delegate"
+    target: {platform: Claude Code}
     category: "orchestration"
     responsibility: "تفويض مهمة إلى Claude Code"
     role: "Coordinator"
@@ -477,6 +491,7 @@ entries:
     permissions: null
     proposed_test: "فحص الاستئناف في جلسة منفصلة ضمن ميزانية واحدة"
   - id: "github-mcp-server"
+    target: {platform: GitHub}
     category: "git"
     responsibility: "قراءة حالة التذاكر"
     role: "Coordinator"
@@ -494,6 +509,7 @@ entries:
     permissions: null
     proposed_test: "قراءة تذكرة من مستودع اختبار بصلاحية قراءة"
   - id: "playwright-mcp"
+    target: {platform: web, framework: Playwright, environment: Chromium}
     category: "testing"
     responsibility: "استكشاف واجهة الويب"
     role: "QA engineer"
@@ -511,6 +527,7 @@ entries:
     permissions: null
     proposed_test: "اكتشاف انهيار الصفحة بعد نجاح البناء"
   - id: "supabase-mcp"
+    target: {platform: Supabase}
     category: "database"
     responsibility: "قراءة مخطط Supabase"
     role: "Database engineer"
