@@ -43,7 +43,11 @@ def _migrate(policy):
     with policy._connect() as db:
         db.execute("CREATE TABLE IF NOT EXISTS broker_schema(version INTEGER)")
         version = db.execute("SELECT version FROM broker_schema").fetchone()
+        if version == (2,):
+            return
         if version == (1,):
+            db.execute("ALTER TABLE leases ADD COLUMN reviewed_patch TEXT")
+            db.execute("UPDATE broker_schema SET version=2")
             return
         if version:
             raise ValueError("Unsupported broker schema")
@@ -53,12 +57,12 @@ def _migrate(policy):
         db.execute("""CREATE TABLE leases(
             id TEXT PRIMARY KEY, revision TEXT, task TEXT, attempt INTEGER,
             host TEXT, binding TEXT, cap INTEGER, review INTEGER, expires INTEGER,
-            state TEXT, spent INTEGER DEFAULT 0, held INTEGER, outcome TEXT,
+            state TEXT, spent INTEGER DEFAULT 0, held INTEGER, outcome TEXT, reviewed_patch TEXT,
             UNIQUE(revision,task,attempt))""")
         db.execute("""CREATE TABLE broker_events(
             id TEXT, event TEXT, at INTEGER, spent INTEGER, held INTEGER)""")
         db.execute("CREATE TABLE broker_hosts(host TEXT PRIMARY KEY, reason TEXT, at INTEGER)")
-        db.execute("INSERT INTO broker_schema VALUES(1)")
+        db.execute("INSERT INTO broker_schema VALUES(2)")
 
 
 def _event(db, key, event):
@@ -121,8 +125,11 @@ class LocalBroker:
 
     @property
     def binding(self):
-        return fingerprint([self.revision, self.plan,
-                            {k: _target(v) for k, v in self.hosts.items()}])
+        pins = [self.revision, self.plan, {k: _target(v) for k, v in self.hosts.items()}]
+        guard_pin = getattr(self.guard, "binding", None)
+        if guard_pin is not None:
+            pins.append(guard_pin)
+        return fingerprint(pins)
 
     def runner(self):
         return SubscriptionRunner(self.revision, self.hosts, self)
@@ -301,18 +308,39 @@ class LocalBroker:
             if row:
                 _transition(db, key, "settled", row["spent"], 0, "candidate_lost")
 
-    def reviewed(self, key, verdict, tokens=None):
+    def reviewed(self, key, verdict, tokens=None, *, patch_sha256=None):
         if verdict not in ("passed", "repair"):
             raise ValueError("Missing review decision")
+        pin = None
+        if patch_sha256 is not None:
+            if not re.fullmatch("[0-9a-f]{64}", patch_sha256):
+                raise ValueError("Invalid review digest")
+            pin = fingerprint([self.binding, patch_sha256])
         with _ledger(self.policy) as db:
             row = db.execute("SELECT * FROM leases WHERE id=?", (key,)).fetchone()
-            if not row or row["state"] != "review":
-                return bool(row and row["state"] == "settled" and row["outcome"] == verdict)
+            if (not row or row["revision"] != self.revision
+                    or not self._authorized(db, self.tasks[row["task"]])):
+                return False
+            if row["state"] != "review":
+                return (row["state"] == "settled" and row["outcome"] == verdict
+                        and row["reviewed_patch"] == pin)
             cost = row["review"] if tokens is None else tokens
             if type(cost) is not int or not 0 <= cost <= row["review"]:
                 raise ValueError("Invalid review cost")
+            db.execute("UPDATE leases SET reviewed_patch=? WHERE id=?", (pin, key))
             _transition(db, key, "settled", row["spent"] + cost, 0, verdict)
             return True
+
+    def approved_review(self, task, attempt, key, patch_sha256):
+        """Return the current policy version for an exact, independently accepted patch."""
+        with _ledger(self.policy) as db:
+            receipt = db.execute("""SELECT 1 FROM leases WHERE id=? AND revision=?
+                AND task=? AND attempt=? AND state='settled' AND outcome='passed'
+                AND reviewed_patch=?""", (key, self.revision, task, attempt,
+                                          fingerprint([self.binding, patch_sha256]))).fetchone()
+            if not receipt or not self._authorized(db, self.tasks[task]):
+                raise PermissionError("Missing current review and authorization")
+            return db.execute("SELECT version FROM config").fetchone()[0]
 
     def reconcile(self, key, lookup):
         """Only trusted final evidence can resolve a lost invocation without replay."""

@@ -524,7 +524,8 @@ def runtime(args, *, runner=None, active_skills=None, review=None, broker=None):
                     measured = verdict.get("tokens")
                     verdict = verdict.get("verdict")
                 if broker is not None and verdict in ("passed", "repair"):
-                    if not broker.reviewed(entry["reservation"], verdict, measured):
+                    if not broker.reviewed(entry["reservation"], verdict, measured,
+                                           patch_sha256=entry["sha256"]):
                         row["status"] = "unknown"
                         continue
                 if verdict == "passed":

@@ -145,6 +145,10 @@ class SubscriptionRunner:
         self.revision = revision
         self._hosts = dict(hosts)
         self._broker = broker
+        self._guard = getattr(broker, "guard", None)
+        self._guarded_launch = getattr(self._guard, "launch", None)
+        if getattr(self._guard, "binding", None) is not None and not callable(self._guarded_launch):
+            raise PermissionError("A pinned guard must control the launch")
         self._timeout = timeout
         self._limit = output_limit
         self._local = threading.local()
@@ -211,8 +215,11 @@ class SubscriptionRunner:
             raise PermissionError("Reservation does not match command")
         target = request.target
         _verify(target)
-        if self._broker.consume(lease) is not True:
+        if (self._guard is not getattr(self._broker, "guard", None)
+                or self._broker.consume(lease) is not True):
             raise PermissionError("Subscription reservation no longer valid")
+        if self._guarded_launch is not None:
+            return self._guarded_launch(lease, data, self._timeout, self._limit)
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "home"
             work = Path(tmp) / "work"
