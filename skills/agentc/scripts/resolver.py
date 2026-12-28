@@ -282,6 +282,24 @@ def active(plan, root, home):
     return resolve(plan, root, home)["activated"]
 
 
+def task_pins(resolution, required):
+    """Pin only content activated from current external evidence on both hosts."""
+    return {
+        entry["id"]: entry["sha256"] for entry in resolution["matches"]
+        if entry["id"] in required and entry.get("installation") == "active"
+        and entry["status"] == "eligible"
+    }
+
+
+def check_task(plan, root, home, task):
+    """Re-resolve immediately before handing skill content to a worker."""
+    required = task["skills"]
+    current = task_pins(resolve(plan, root, home), required)
+    if set(current) != set(required) or current != task["skill_pins"]:
+        raise PermissionError("Missing, changed or unapproved skill")
+    return current
+
+
 def _lock_entry(rule, decision, stack):
     return {
         **{k: rule[k] for k in ("source", "commit", "license", "responsibility")},
@@ -419,10 +437,15 @@ def compare(verified, cases, model, limit, run):
     name = verified["id"]
     if name == "baseline" or not cases or not model or type(limit) != int or limit <= 0:
         raise ValueError("Invalid comparison configuration")
+    case_ids = {
+        key: hashlib.sha256(json.dumps(case, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        for key, case in cases.items()
+    }
     variants = {}
     for variant, skill in (("baseline", None), (name, verified)):
         variants[variant] = {
-            key: run(deepcopy(case), deepcopy(skill), model, limit)
+            key: dict(run(deepcopy(case), deepcopy(skill), model, limit),
+                      case_sha256=case_ids[key])
             for key, case in cases.items()
         }
     report = {
@@ -454,7 +477,9 @@ def evaluate(report):
     for name, cases in variants.items():
         if set(cases) != set(control):
             raise ValueError("All variants need identical case IDs")
-        for case in cases.values():
+        for key, case in cases.items():
+            if case.get("case_sha256") != control[key].get("case_sha256"):
+                raise ValueError("All variants need identical case content")
             if (
                 case.get("tokens_per_case", limit) != limit
                 or case.get("model", report["model"]) != report["model"]
