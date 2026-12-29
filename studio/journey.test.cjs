@@ -43,6 +43,7 @@ async function run() {
         title,
       );
     };
+    await page.addInitScript(() => localStorage.setItem("studio-mode", "advanced"));
     await page.goto(url);
     await click("EN");
 

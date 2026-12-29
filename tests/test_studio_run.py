@@ -198,6 +198,21 @@ class StudioRun(unittest.TestCase):
         )
         self.assertEqual(wait["used"], 0)
         self.assertEqual(wait["reserved"], 0)
+        fields = dict(id=wait["id"], revision=wait["revision"], node="build")
+        report = self.call("authorization", **fields, manifest="outside", host="claude")
+        self.assertEqual(report["code"], "missing_manifest")
+        self.assertFalse(report["ready"])
+        self.assertEqual(report["scope"]["manifest"], "studio-build.json")
+        self.assertEqual(report["scope"]["host"], "codex")
+        self.assertEqual(report["scope"]["objective"], "Write tests")
+        self.assertEqual(self.call("status"), wait)
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            self.call("authorization", **dict(fields, revision="old"))
+        updated = self.call("message", id=wait["id"], targets=["build"], text="Changed")
+        report = self.call("authorization", **dict(fields, revision=updated["revision"]))
+        self.assertEqual(report, {"code": "scope_changed", "ready": False, "scope": {}})
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            self.call("resume", **fields)
         with self.assertRaises(ValueError):
             self.call(
                 "decide",

@@ -4,7 +4,6 @@ import {
   Actions,
   Field,
   Tags,
-  JsonField,
   config,
   entries,
   move,
@@ -16,6 +15,7 @@ import {
   api,
 } from "./shared";
 import { ModelField, RefreshModels, modelList } from "./models";
+import { DiagramField } from "./diagram-fields";
 
 export function Team() {
   const { doc, meta, t, edit, plan } = useStudio();
@@ -463,36 +463,11 @@ export function Architecture() {
       {fields.length > 0 && (
         <section>
           <h3>{t("بيانات المخططات", "Diagram inputs")}</h3>
-          {fields.map((k) =>
-            [
-              "messages",
-              "actions",
-              "links",
-              "flows",
-              "relations",
-              "hosts",
-            ].includes(k) || Array.isArray(doc[k]) ? (
-              <JsonField
-                key={k}
-                value={doc[k]}
-                label={
-                  k +
-                  (k === "relations"
-                    ? ' · [["A","||--o{","B","owns"]]'
-                    : ' · [["A","action","B"]]')
-                }
-                on={(v) => change(k, v)}
-              />
-            ) : (
-              <Field
-                key={k}
-                label={k}
-                value={doc[k]}
-                hint={t("افصل بفاصلة", "Comma separated")}
-                on={(v) => change(k, v)}
-              />
-            ),
-          )}
+          {fields.map((k) => {
+            const view = meta.views[selected.find((id)=>meta.views[id][3]===k)!];
+            return <DiagramField key={k} name={k} label={t(view[0],view[1])}
+              value={doc[k]} on={v=>change(k,v)} />;
+          })}
           {entries(plan.diagrams.missing).map(([k, v]) => (
             <p key={k} className="err">
               {k} · {v}

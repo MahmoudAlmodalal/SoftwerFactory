@@ -22,7 +22,7 @@ from test_guard import BACKEND
 from test_quality_provider import Provider
 from test_subscription_runner import install_hosts
 
-key = "F-build"
+key = "guided-task" if sys.argv[2:] == ["guided"] else "F-build"
 
 
 def plan():
@@ -40,7 +40,7 @@ def plan():
             ],
         }
     )
-    backlog["tasks"][1]["token_ceiling"] = 40
+    backlog["tasks"][1].update(token_ceiling=40, id=key)
     return runtime.from_backlog(
         backlog,
         plan_id="draft",
@@ -73,6 +73,14 @@ def authorize(gate, output):
     manifest["tasks"][0]["acceptance_pin"] = quality.seal(
         gate, contract, "broken", "reference", Provider()
     )["acceptance"]
+    if key == "F-build":
+        install_coordinator(gate)
+    path = gate.vault / f"studio-{key}.json"
+    path.write_text(json.dumps(manifest))
+    path.chmod(0o600)
+
+
+def install_coordinator(gate):
     guard = home / "synthetic-guard"
     guard.write_text(BACKEND)
     guard.chmod(0o700)
@@ -80,10 +88,9 @@ def authorize(gate, output):
         "hosts": {k: asdict(v) for k, v in install_hosts(home).items()},
         "guard": {"executable": guard, "sha256": runtime.digest(guard.read_bytes())},
     }
-    for name, content in (("hosts.json", config), ("studio-F-build.json", manifest)):
-        path = gate.vault / name
-        path.write_text(json.dumps(content, default=str))
-        path.chmod(0o600)
+    path = gate.vault / "hosts.json"
+    path.write_text(json.dumps(config, default=str))
+    path.chmod(0o600)
 
 
 def main(action):
@@ -101,11 +108,14 @@ def main(action):
             "studio": {"workflow": {"nodes": [node], "edges": [], "budget": 40}},
         }
     gate = Policy(home / ".config/agentc/coordinator", root)
+    if action == "setup":
+        install_coordinator(gate)
+        return plan()["tasks"][0]["objective"]
     run = Workspace(root, home).request("run.status", {})
     output = run["states"][key]["output"]
     if action == "approve":
         authorize(gate, output)
-    manifest = json.loads((gate.vault / "studio-F-build.json").read_text())
+    manifest = json.loads((gate.vault / f"studio-{key}.json").read_text())
     _, revision = runtime.revision_for(root, manifest)
     broker = host_cli.configured(gate, root, "studio", manifest, revision)
     if action == "approve":

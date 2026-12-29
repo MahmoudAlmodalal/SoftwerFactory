@@ -40,6 +40,7 @@ async function run() {
     page.setDefaultTimeout(10000);
     const button = (name) =>
       page.getByRole("button", { name, exact: true }).first();
+    await page.addInitScript(() => localStorage.setItem("studio-mode", "advanced"));
     await page.goto(url);
     await button("EN").click();
     await button("Agents").click();

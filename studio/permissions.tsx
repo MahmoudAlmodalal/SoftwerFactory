@@ -190,7 +190,7 @@ function Approval({
 }
 
 export function Permissions() {
-  const { doc, edit, t } = useStudio();
+  const { doc, edit, t, guided, openPage } = useStudio();
   const [data, update] = useState<Doc>();
   const [rules, change] = useState<Doc>();
   const [error, warn] = useState("");
@@ -224,6 +224,11 @@ export function Permissions() {
   };
   return (
     <div className="permission-center">
+      {guided && (
+        <button onClick={() => openPage("monitor")}>
+          {t("العودة للمهام", "Back to tasks")}
+        </button>
+      )}
       <section>
         <div className="line">
           <ShieldCheck />

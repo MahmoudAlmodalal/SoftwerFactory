@@ -59,7 +59,7 @@ async function run() {
     assert.deepEqual(saved.saved, draft.doc);
     const { simulation } = config(".claude", ["simulate"]);
     assert.ok(simulation);
-    server = cp.spawn("python3", ["-B", helper(".agents"), "studio"], options);
+    server = cp.spawn("python3", ["-B", helper(".agents"), "studio", "--project", cwd], options);
     server.stderr.pipe(process.stderr);
     const url = await new Promise((resolve, reject) => {
       server.stdout.once("data", (b) => resolve(b.toString().trim()));
@@ -76,6 +76,7 @@ async function run() {
       page.getByRole("button", { name, exact: true }).click();
     const visible = (text) =>
       page.getByText(text, { exact: true }).first().waitFor();
+    await page.addInitScript(() => localStorage.setItem("studio-mode", "advanced"));
     await page.goto(url);
     await click("EN");
     await click("Monitor");

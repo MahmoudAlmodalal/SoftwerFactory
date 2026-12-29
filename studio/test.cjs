@@ -32,6 +32,9 @@ async function run() {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
+    await page.addInitScript(() =>
+      localStorage.setItem("studio-mode", "advanced"),
+    );
     await page.goto(url);
     const button = (name) =>
       page.getByRole("button", { name, exact: true }).first();
@@ -71,6 +74,23 @@ async function run() {
     assert.equal(plan.phase2.backlog.tasks.length, 9);
     assert.equal(plan.phase2.team.token_limit, 9000);
     assert.equal(plan.phase2.backlog.features.at(-1).id, "cli-docs");
+    const beforeChat = cli(["config", "status"]);
+    cli(["config", "draft", "--input", "-", "--etag", beforeChat.etag], {
+      goal: "Review this proposed outcome",
+      users: "Studio operators",
+    });
+    await click("Overview");
+    await click("Review draft");
+    await page
+      .getByText("Review this proposed outcome", { exact: true })
+      .first()
+      .waitFor();
+    await page.getByText("Studio operators", { exact: true }).first().waitFor();
+    assert.equal(cli(["config", "state"]).draft, true);
+    assert.notEqual(
+      cli(["config", "state"]).saved.goal,
+      "Review this proposed outcome",
+    );
     const { etag } = cli(["config", "status"]);
     await click("Project");
     await input("Goal").fill("My update");

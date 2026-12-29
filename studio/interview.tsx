@@ -54,7 +54,7 @@ function DocumentEditor() {
 }
 
 export function Project() {
-  const { t, doc, edit, state, meta, plan } = useStudio();
+  const { t, doc, edit, state, meta, plan, guided } = useStudio();
   const q = config(doc).questions;
   const fields: Record<string, string> = {
     name: t("اسم المشروع", "Project name"),
@@ -74,13 +74,26 @@ export function Project() {
     deployment: t("النشر", "Deployment"),
     rollback: t("خطة الاستعادة", "Rollback"),
   };
+  const domains: Record<string,string> = {
+    commerce:"التجارة", education:"التعليم", entertainment:"الترفيه",
+    finance:"الخدمات المالية", healthcare:"الرعاية الصحية", hospitality:"الضيافة",
+    hr:"الموارد البشرية", logistics:"الخدمات اللوجستية", manufacturing:"التصنيع",
+    "real-estate":"العقارات",
+  };
   const choices: Doc = {
-    mode: ["new", "existing", "feature", "repair", "review", "migrate"],
-    domain: meta.domains,
-    conversation_language: ["ar", "en"],
-    experience: ["technical", "nontechnical"],
-    budget: ["low", "standard"],
-    autonomy: ["delegate", "manual"],
+    mode: [
+      ["new",t("مشروع جديد","New project")],
+      ["existing",t("مشروع قائم","Existing project")],
+      ["feature",t("إضافة ميزة","Add a feature")],
+      ["repair",t("إصلاح مشكلة","Fix a problem")],
+      ["review",t("مراجعة المشروع","Review project")],
+      ["migrate",t("ترحيل المشروع","Migrate project")],
+    ],
+    domain: meta.domains.map((key: string) => [key,t(domains[key] || key,key)]),
+    conversation_language: [["ar","العربية"],["en","English"]],
+    experience: [["technical",t("تقني","Technical")],["nontechnical",t("مبسّط","Plain language")]],
+    budget: [["low",t("منخفضة","Low")],["standard",t("عادية","Standard")]],
+    autonomy: [["delegate",t("تفويض","Delegate")],["manual",t("يدوي","Manual")]],
   };
   const render = (k: string, label: string) => {
     const opts = q[k]?.type === "choice" ? q[k].options : choices[k];
@@ -91,10 +104,14 @@ export function Project() {
           key={k}
           label={label}
           value={doc.decisions?.[k]}
-          options={["preserve", "migrate"]}
+          options={[["preserve", t("احتفظ بالسلوك الحالي","Preserve")], ["migrate",t("ترحيل","Migrate")]]}
           on={(v) => edit((d) => set((d.decisions ??= {}), k, v))}
         />
       );
+    if (Array.isArray(doc[k]) && doc[k].every((s: any) => typeof s === "string" && !/[,،]/.test(s)))
+      return <Tags key={k} label={label} value={doc[k]} on={change} />;
+    if (guided && typeof doc[k] === "object")
+      return <p key={k}>{label} · {t("عدّل البيانات المركّبة في الوضع المتقدم","Edit structured data in advanced mode")}</p>;
     if (typeof doc[k] === "object")
       return <JsonField key={k} label={label} value={doc[k]} on={change} />;
     return (
@@ -121,28 +138,32 @@ export function Project() {
   for (const item of plan.observed?.conflicts || [])
     more[item.id] = item.reason;
   const extras = entries(more).filter(([k]) => !fields[k]);
+  const primary = ["name", "mode", "goal", "acceptance"];
+  const projectFields = entries(fields).map(([k,v]) => [k, t(q[k]?.ar,q[k]?.en) || v] as const);
   return (
     <>
       <section>
         <h3>{t("معلومات المشروع", "Project details")}</h3>
         <div className="grid">
-          {entries(fields).map(([k, v]) =>
-            render(k, t(q[k]?.ar, q[k]?.en) || v),
-          )}
+          {projectFields.filter(([k])=>!guided || primary.includes(k)).map(([k,v])=>render(k,v))}
         </div>
+        {guided && <details className="box">
+          <summary>{t("تفاصيل المشروع الإضافية","Additional project details")}</summary>
+          <div className="grid">{projectFields.filter(([k])=>!primary.includes(k)).map(([k,v])=>render(k,v))}</div>
+        </details>}
       </section>
       {extras.length > 0 && (
-        <section>
-          <h3>{t("أسئلة المتابعة", "Follow-up questions")}</h3>
+        <details className="box" open={!guided}>
+          <summary>{t("أسئلة المتابعة", "Follow-up questions")}</summary>
           <div className="grid">{extras.map(([k, v]) => render(k, v))}</div>
-        </section>
+        </details>
       )}
-      <details className="box">
+      {!guided && <details className="box">
         <summary>
           {t("جميع إعدادات المشروع · JSON", "All project settings · JSON")}
         </summary>
         <DocumentEditor />
-      </details>
+      </details>}
     </>
   );
 }

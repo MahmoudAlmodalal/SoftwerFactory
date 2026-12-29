@@ -24,6 +24,12 @@ def _private(path):
         raise ValueError("Coordinator directory must be private")
 
 
+def project_vault(store, project):
+    """Locate a project without creating its vault or opening its database."""
+    stat = project.stat()
+    return Path(store) / _reference(str(project), str(stat.st_dev), str(stat.st_ino))
+
+
 class Policy:
     def __init__(self, store, project):
         project = Path(project).resolve(strict=True)
@@ -36,8 +42,7 @@ class Policy:
         ):
             raise ValueError("Use a fixed external coordinator directory")
         _private(root)
-        stat = project.stat()
-        self.vault = root / _reference(str(project), str(stat.st_dev), str(stat.st_ino))
+        self.vault = project_vault(root, project)
         _private(self.vault)
         with self._connect() as db:
             db.executescript("""

@@ -1,5 +1,6 @@
 """Local planning cards. Only pinned workflows may dispatch under coordinator policy."""
 
+import re
 from copy import deepcopy
 from uuid import uuid4
 
@@ -26,7 +27,12 @@ def _index(rows):
 
 
 def validate(board):
-    keys(board, {"columns", "cards", "levels"})
+    keys(board, {"columns", "cards", "levels", "lastMoved"})
+    if "lastMoved" in board:
+        check(
+            isinstance(board["lastMoved"], str) and ID.fullmatch(board["lastMoved"]),
+            "Invalid moved card ID",
+        )
     check(
         strings(board.get("levels", []))
         and set(board.get("levels", [])) <= set(LEVELS),
@@ -156,6 +162,61 @@ def _preview(board, card, backlog):
     }
 
 
+def _prepare(root, home, board, card, work):
+    """Build a proposal only. A move never grants new access to files."""
+    from studio_guided import _environment, _selectable
+    from studio_simulation import _head
+    from subscription import COMMANDS
+
+    team = work["team"]
+    if card.get("tasks") or any(c.get("parent") == card["id"] for c in board["cards"]):
+        result = _preview(board, card, work["backlog"]["tasks"])
+    else:
+        prompt = "\n".join(filter(None, [card["title"], card.get("description")]))
+        node = {
+            "id": "card-" + card["id"],
+            "kind": "agent",
+            "title": card["title"],
+            "prompt": prompt,
+            "paths": [],
+            "tokens": 0,
+        }
+        result = {
+            "workflow": {"nodes": [node], "edges": []},
+            "dependencies": [],
+            "blockers": {},
+        }
+    hosts = [h for h in team["ranked"] if h in COMMANDS]
+    default = next((r["tool"] for r in team["roles"] if r["role"] == "Developer"), None)
+    nodes = result["workflow"]["nodes"]
+    for node in nodes:
+        if node["kind"] != "agent":
+            continue
+        if not node.get("host"):
+            host = default if default in hosts else next(iter(hosts), "")
+            node.update(host=host, model=team["models"].get(host, ""))
+        if not node["tokens"]:
+            node["tokens"] = min(team["token_limit"] or 4000, 4000)
+        if not node["paths"]:
+            # Only exact project-relative filenames in the objective, not
+            # filenames extracted from directories, URLs or absolute paths.
+            names = re.split(r"[\s,،;:()`]+", node["prompt"])
+            node["paths"] = list(
+                dict.fromkeys(
+                    p
+                    for p in names[:100]
+                    if 0 < len(p) < 256 and "." in p and _selectable(root, p)
+                )
+            )
+    result["tokens"] = sum(n["tokens"] for n in nodes)
+    head = _head(root)
+    result["environment"] = {
+        host: _environment(root, home, host, head)
+        for host in sorted({n["host"] for n in nodes if n.get("host") in hosts})
+    }
+    return result
+
+
 def _binding(root, home, data, card):
     studio = data["saved"]["studio"]
     config = {k: v for k, v in studio.items() if k != "board"}
@@ -171,22 +232,22 @@ def _transition(root, home, data, result):
     result["trigger"] = "preview"
     studio = data.get("saved", {}).get("studio", {})
     original = data["board"]
-    if (
-        not studio.get("workflow")
-        or studio.get("board") != original
-        or any(c.get("parent") == data["id"] for c in original["cards"])
-    ):
-        return result
+    if any(c.get("parent") == data["id"] for c in original["cards"]):
+        return dict(result, reason="parent")
+    if not studio.get("workflow"):
+        return dict(result, reason="no_workflow")
+    if studio.get("board") != original:
+        return dict(result, reason="unsaved_board")
     card = _index(original["cards"])[data["id"]]
     path, digest = _binding(root, home, data, card)
     if not path.is_file() or path.read_text() != digest:
-        return result
+        return dict(result, reason="not_linked")
     import studio_run
     import studio_simulation
 
     preview = studio_simulation.preview(root, home, data["saved"])
     if preview["blockers"]:
-        return result
+        return dict(result, reason="blocked", blockers=preview["blockers"])
     # Claim before dispatch. A lost response must not spend another budget.
     destination = _index(result["board"]["cards"])[card["id"]]["column"]
     # Both sources share the claim, even when the first response was lost.
@@ -246,10 +307,12 @@ def request(root, home, action, data, *, github=None):
             "trigger": _move(board, card, data["column"], "local"),
         }
         return _transition(root, home, data, result)
-    if action == "board.preview":
+    if action in ("board.preview", "board.prepare"):
         from studio_api import Workspace
 
         plan = Workspace(root, home).plan(data["doc"])
+        if action == "board.prepare":
+            return _prepare(root, home, board, card, plan["phase2"])
         return _preview(board, card, plan["phase2"]["backlog"]["tasks"])
     parents = {c.get("parent") for c in board["cards"]}
     check(card["id"] not in parents, "Choose a leaf card")

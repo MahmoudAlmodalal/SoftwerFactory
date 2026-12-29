@@ -4,6 +4,8 @@ import fcntl
 import json
 import re
 import secrets
+import sqlite3
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -17,7 +19,7 @@ import subscription
 import workflow
 from customize import check
 from design_gate import fingerprint
-from policy import Policy
+from policy import Policy, _reference
 
 
 def _store(root, home):
@@ -86,6 +88,101 @@ def plan_id(run, revision, attempt, node, objective):
     return "studio-" + fingerprint([run, revision, attempt, node, objective])[:32]
 
 
+def _scope(node, context):
+    objective = "\n".join([node["prompt"], *context["messages"]])
+    return {
+        "manifest": f"studio-{node['id']}.json",
+        "plan": plan_id(
+            context["run"], context.get("revision"), context["attempt"], node, objective
+        ),
+        "task": node["id"],
+        "objective": objective,
+        "paths": node["paths"],
+        "host": node["host"],
+        "actor": "studio",
+        "contextRevision": context.get("revision"),
+        "skills": node.get("skills", []),
+        "head": context.get("head"),
+        "model": node.get("model") or None,
+        "tokens": node["tokens"],
+    }
+
+
+def _check_grants(policy, root, scope, plan, revision):
+    # A status request must not create approval audit entries or expire leases.
+    with policy._connect() as db:
+        cfg = db.execute("SELECT owner,version FROM config").fetchone()
+        if not cfg or cfg[0] != scope["actor"] or not db.execute(
+            "SELECT 1 FROM grants WHERE scope=?",
+            (_reference(scope["actor"], "run", plan["id"], revision, *cfg),),
+        ).fetchone():
+            return "missing_run_approval"
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='broker_schema'"
+        ).fetchone() or db.execute("SELECT version FROM broker_schema").fetchone() != (2,):
+            return "missing_broker_approval"
+    broker = host_cli.configured(policy, root, scope["actor"], plan, revision)
+    with policy._connect() as db:
+        db.row_factory = sqlite3.Row
+        if not broker._authorized(db, broker.tasks[scope["task"]]):
+            return "missing_broker_approval"
+    return "ready"
+
+
+def _guarded(root, store, policy, scope, *, inspect_only):
+    manifest = policy.vault / scope["manifest"]
+    code = "invalid_manifest"
+    try:
+        if not manifest.exists() and not manifest.is_symlink():
+            return "missing_manifest", None
+        plan = host_cli._private_json(manifest)
+        tasks = runtime.validate(plan)
+        code = "scope_mismatch"
+        task = tasks[scope["task"]]
+        (attempt,) = task["attempts"]
+        pins = task.get("skill_pins", {})
+        check(
+            plan["id"] == scope["plan"]
+            and len(tasks) == 1
+            and task["objective"] == scope["objective"]
+            and task["paths"] == scope["paths"]
+            and task["skills"] == scope["skills"]
+            and isinstance(pins, dict)
+            and set(pins) == set(scope["skills"])
+            and all(re.fullmatch("[0-9a-f]{64}", value) for value in pins.values())
+            and attempt["worker"] in subscription.COMMANDS
+            and attempt["worker"] == scope["host"]
+            and attempt.get("model") == scope["model"]
+            and attempt["cost"] + attempt.get("review_cost", 0) <= scope["tokens"],
+            "Expected exact guarded task",
+        )
+        code = "checkout_changed"
+        head, revision = runtime.revision_for(root, plan)
+        check(scope["head"] == head, "Checkout has changed")
+        code = "missing_coordinator"
+        if inspect_only:
+            scope.update(skillPins=pins, cost=attempt["cost"], reviewCost=attempt.get("review_cost", 0))
+            return _check_grants(policy, root, scope, plan, revision), None
+        args = SimpleNamespace(
+            project=root, store=store, manifest=manifest, actor=scope["actor"], action="run",
+        )
+        try:
+            broker = host_cli._approved(args)
+        except PermissionError as exc:
+            if str(exc) == "Missing run approval":
+                code = "missing_run_approval"
+            elif str(exc) == "Missing current task or broker authorization":
+                code = "missing_broker_approval"
+            return code, None
+        check(
+            broker and broker.plan == plan and broker.revision == revision,
+            "Guarded broker required",
+        )
+        return "ready", (args, broker)
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError, sqlite3.Error):
+        return code, None
+
+
 def execute(root, home, node, context):
     """Dispatch a reserved step to its constrained adapter."""
     if node["kind"] == "check":
@@ -107,62 +204,15 @@ def execute(root, home, node, context):
     node = _route(node, context["attempt"])
     key = node["id"]
     store = _store(root, home)
-    objective = "\n".join([node["prompt"], *context["messages"]])
-    scope = {
-        "manifest": f"studio-{key}.json",
-        "plan": plan_id(
-            context["run"], context.get("revision"), context["attempt"], node, objective
-        ),
-        "task": key,
-        "objective": objective,
-        "paths": node["paths"],
-        "host": node["host"],
-        "actor": "studio",
-        "contextRevision": context.get("revision"),
-        "skills": node.get("skills", []),
-        "head": context.get("head"),
-        "model": node.get("model") or None,
-        "tokens": node["tokens"],
-    }
-    manifest = Policy(store, root).vault / scope["manifest"]
-    try:
-        plan = host_cli._private_json(manifest)
-        tasks = runtime.validate(plan)
-        task = tasks[key]
-        (attempt,) = task["attempts"]
-        check(
-            plan["id"] == scope["plan"]
-            and len(tasks) == 1
-            and task["objective"] == objective
-            and task["paths"] == node["paths"]
-            and task["skills"] == scope["skills"]
-            and set(task.get("skill_pins", {})) == set(scope["skills"])
-            and attempt["worker"] in subscription.COMMANDS
-            and attempt["worker"] == scope["host"]
-            and attempt.get("model") == scope["model"]
-            and attempt["cost"] + attempt.get("review_cost", 0) <= node["tokens"],
-            "Expected exact guarded task",
-        )
-        head, revision = runtime.revision_for(root, plan)
-        check(scope["head"] == head, "Checkout has changed")
-        args = SimpleNamespace(
-            project=root,
-            store=store,
-            manifest=manifest,
-            actor=scope["actor"],
-            action="run",
-        )
-        broker = host_cli._approved(args)
-        check(
-            broker and broker.plan == plan and broker.revision == revision,
-            "Guarded broker required",
-        )
-    except (KeyError, TypeError, ValueError, OSError):
+    scope = _scope(node, context)
+    code, dispatch = _guarded(root, store, Policy(store, root), scope, inspect_only=False)
+    if not dispatch:
         return {
             "status": "pending",
-            "output": dict(scope, reason="host approval required"),
+            "output": dict(scope, reason="host approval required", code=code),
             "used": 0,
         }
+    args, broker = dispatch
     report = host_cli._dispatch(args, broker)
     row = report.get("tasks", {}).get(key, {})
     status = row.get("state", report["state"])
@@ -176,7 +226,7 @@ def execute(root, home, node, context):
     if status in ("passed", "review"):
         scope.update(
             proposal(
-                manifest.parent, scope["plan"], key, broker.revision, row["sha256"]
+                args.manifest.parent, scope["plan"], key, broker.revision, row["sha256"]
             )
         )
         if status == "passed":
@@ -713,10 +763,15 @@ def request(root, home, action, data):
     with agentc.project_lock(vault):
         files = {p.stem[4:]: p for p in sorted(vault.glob("run-*.json"), reverse=True)}
         if action == "run.list":
-            return [
-                {k: run[k] for k in ("id", "status", "revision")}
-                for run in (_load(path) for path in files.values())
-            ]
+            rows = []
+            for path in files.values():
+                run = _load(path)
+                row = {k: run[k] for k in ("id", "status", "revision")}
+                nodes = run["graph"]["nodes"]
+                if len(nodes) == 1 and nodes[0].get("id") == "guided-task":
+                    row["title"] = str(nodes[0].get("prompt", "")).strip()[:90]
+                rows.append(row)
+            return rows
         if action == "run.start":
             check(data.get("simulation"), "Simulate the saved workflow first")
             if files:
@@ -751,6 +806,23 @@ def request(root, home, action, data):
             if action == "run.status":
                 return _public(run)
             check(key == next(iter(files)), "Historical runs are read-only")
+            if action == "run.authorization":
+                check(data.get("revision") == run["revision"], "Stale authorization request")
+                key = data["node"]
+                row = run["states"][key]
+                output = row.get("output", {})
+                check(row["status"] == "waiting" and output.get("reason") == "host approval required",
+                      "No pending host request")
+                node = next(n for n in run["graph"]["nodes"] if n["id"] == key)
+                node = _route(node, row["attempt"] + 1)
+                messages = [m["text"] for m in run["messages"]
+                            if (node.get("agent") or key) in m["targets"]
+                            and m["simulation"] == run["simulation"]]
+                if messages != row.get("instructions", []):
+                    return dict(scope={}, code="scope_changed", ready=False)
+                scope = {k: v for k, v in output.items() if k not in ("reason", "code")}
+                code, _ = _guarded(root, _store(root, home), policy, scope, inspect_only=True)
+                return dict(scope=scope, code=code, ready=code == "ready")
             if action in ("run.change", "run.impact"):
                 impact = _change(root, home, run, data, action == "run.impact")
                 if impact is not None:
@@ -801,6 +873,8 @@ def request(root, home, action, data):
                 check(run["status"] in ("unknown", "waiting"), "Run is not waiting")
                 _decide(run, data, policy)
             elif action == "run.resume":
+                if "revision" in data:
+                    check(data["revision"] == run["revision"], "Stale run revision")
                 check(
                     run["status"] in ("waiting", "paused")
                     and not any(

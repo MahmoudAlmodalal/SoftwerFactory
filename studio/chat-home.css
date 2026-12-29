@@ -1,0 +1,151 @@
+.home-bar {
+  justify-content: space-between;
+  margin: 0 0 20px;
+}
+.home-modes {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 4px;
+}
+.home-modes button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 8px 16px;
+}
+.home-modes button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.chat-home .chat-compose {
+  padding: clamp(18px, 3vw, 32px);
+}
+.chat-compose h2 {
+  font-size: clamp(21px, 2.3vw, 27px);
+}
+.chat-compose p {
+  margin: 4px 0 20px;
+}
+.chat-compose form {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  transition: border-color 0.2s;
+}
+.chat-compose form:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.chat-compose textarea {
+  background: transparent;
+  resize: vertical;
+  border: none;
+  padding: 3px 6px;
+  width: 100%;
+  font-size: 16px;
+  line-height: 1.7;
+  min-height: 86px;
+  outline: none;
+}
+.chat-compose textarea:focus-visible {
+  outline: none;
+}
+.chat-compose form > .line {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.chat-choices > .line {
+  margin-bottom: 12px;
+}
+.chat-choices h3 .pill {
+  margin-inline-start: 6px;
+}
+.quick-task,
+.chat-home .handoff-ready {
+  scroll-margin-top: 90px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.quick-task {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.quick-task small {
+  margin-top: 4px;
+  line-height: 1.65;
+}
+.quick-task button {
+  flex: none;
+  color: var(--accent);
+}
+.chat-choices .expand-tasks {
+  margin: 0 auto;
+}
+.chat-home .handoff-ready {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.handoff-ready > svg {
+  flex: none;
+  color: var(--accent);
+  width: 26px;
+  height: 26px;
+}
+.handoff-ready b {
+  color: var(--accent);
+}
+.handoff-ready small {
+  margin-top: 6px;
+}
+.handoff-ready textarea {
+  width: 100%;
+  min-height: 110px;
+  margin-top: 10px;
+}
+@media (max-width: 600px) {
+  .home-bar {
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .home-modes {
+    width: 100%;
+  }
+  .home-modes button {
+    flex: auto;
+    font-size: 13px;
+    padding: 10px 6px;
+  }
+  .home-bar > .bare {
+    margin-inline-start: auto;
+  }
+  .chat-compose form > .line {
+    flex-direction: column;
+  }
+  .chat-compose form button {
+    width: 100%;
+  }
+  .quick-task,
+  .chat-home .handoff-ready {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .quick-task .grow,
+  .handoff-ready .grow {
+    flex-basis: 100%;
+  }
+  .quick-task button,
+  .handoff-ready button {
+    margin-inline-start: auto;
+  }
+  .handoff-ready > svg {
+    display: none;
+  }
+  .chat-choices,
+  .chat-home .handoff-ready {
+    padding: 16px;
+  }
+}

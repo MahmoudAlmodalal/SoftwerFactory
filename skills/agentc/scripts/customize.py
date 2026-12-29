@@ -19,6 +19,7 @@ SECTIONS = {"questions", "rules", "routing", "preferred", "signals"}
 # Project-local configuration is versioned with answers, never implicitly
 # exported to a personal interview template or used as an execution grant.
 PROJECT_FIELDS = {
+    "guidedTask": dict,
     "memory": dict,
     "workflow": dict,
     "permissions": dict,

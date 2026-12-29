@@ -31,6 +31,7 @@ async function run() {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(5000);
+    await page.addInitScript(() => localStorage.setItem("studio-mode", "advanced"));
     await page.goto(url);
     const button = (name) => page.getByRole("button", { name, exact: true });
     const click = (name) => button(name).click();

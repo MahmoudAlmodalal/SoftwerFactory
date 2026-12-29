@@ -16,6 +16,7 @@ import { api, Doc, Field, fmt, Lang, useStudio } from "./shared";
 import { Simulation } from "./simulation";
 import { Memory } from "./memory";
 import { Handoff } from "./handoff";
+import { Authorization } from "./authorization";
 import "./monitor.css";
 
 function label(status: string, t: Lang) {
@@ -105,7 +106,7 @@ function Budget({ run }: { run: Doc }) {
   );
 }
 
-function Steps({ run }: { run: Doc }) {
+function Steps({ run, guided = false }: { run: Doc; guided?: boolean }) {
   const { t } = useStudio();
   const [selection, select] = useState("");
   const nodes: Doc[] = run.graph.nodes;
@@ -120,6 +121,60 @@ function Steps({ run }: { run: Doc }) {
   const route = row.host ? row : node;
   const { patch, truncated, ...receipt } =
     node.kind === "agent" ? row.output || {} : {};
+  if (guided && nodes.length === 1 && node.kind === "agent") {
+    const reviewed =
+      run.status === "success" &&
+      row.status === "success" &&
+      receipt.reason === "passed" &&
+      typeof patch === "string";
+    return (
+      <section>
+        <h3>
+          {reviewed
+            ? t("التغييرات المقترحة", "Proposed patch")
+            : t("تفاصيل المهمة", "Task details")}
+        </h3>
+        <p dir="auto">{node.prompt}</p>
+        <div className="line">
+          <bdi>
+            {route.host} · {route.model || t("افتراضي الأداة", "Tool default")}
+          </bdi>
+          {node.paths.map((p: string) => (
+            <code key={p}>{p}</code>
+          ))}
+        </div>
+        {reviewed && (
+          <>
+            <p>
+              {t(
+                "اجتاز التعديل الفحوص والمراجعة المستقلة. ملفات المشروع لم تتغيّر.",
+                "Checks and independent review passed. Your project files are unchanged.",
+              )}
+            </p>
+            {truncated && (
+              <small>{t("المعاينة مختصرة", "Preview truncated")}</small>
+            )}
+            <pre className="reviewed-diff" dir="ltr">
+              {patch.split("\n").map((line: string, i: number) => (
+                <span key={i} data-mark={line[0]}>
+                  {line + "\n"}
+                </span>
+              ))}
+            </pre>
+          </>
+        )}
+        {row.status === "failure" && (
+          <p role="alert" className="err">
+            {t(
+              "لم تنجح المهمة. راجع سجل الأحداث قبل إعداد محاولة جديدة.",
+              "Task failed. Review the event history before starting another attempt.",
+            )}
+            {row.reason && <bdi> · {row.reason}</bdi>}
+          </p>
+        )}
+      </section>
+    );
+  }
   return (
     <section>
       <h3>{t("الوكلاء والخطوات", "Agents and steps")}</h3>
@@ -197,16 +252,20 @@ function Steps({ run }: { run: Doc }) {
             </details>
           )}
           {row.reason && <p dir="auto">{row.reason}</p>}
-          {patch !== undefined && (
-            <details>
-              <summary>{t("التغييرات المقترحة", "Proposed patch")}</summary>
-              {truncated && (
-                <small>{t("المعاينة مختصرة", "Preview truncated")}</small>
-              )}
-              <pre>{patch}</pre>
-            </details>
-          )}
-          {row.output !== undefined && (
+          {patch !== undefined &&
+            (!guided ||
+              (run.status === "success" &&
+                row.status === "success" &&
+                receipt.reason === "passed")) && (
+              <details>
+                <summary>{t("التغييرات المقترحة", "Proposed patch")}</summary>
+                {truncated && (
+                  <small>{t("المعاينة مختصرة", "Preview truncated")}</small>
+                )}
+                <pre>{patch}</pre>
+              </details>
+            )}
+          {row.output !== undefined && (!guided || node.kind !== "agent") && (
             <>
               <p>{t("النتيجة", "Result")}</p>
               <pre>{fmt(patch !== undefined ? receipt : row.output)}</pre>
@@ -382,7 +441,7 @@ function Messages({ run, act }: RunProps) {
   );
 }
 
-function Controls({ run, act }: RunProps) {
+function Controls({ run, act, guided }: RunProps & { guided: boolean }) {
   const { t, openPage } = useStudio();
   const [stopping, confirm] = useState(false);
   const nodes: Doc[] = run.graph.nodes;
@@ -391,6 +450,21 @@ function Controls({ run, act }: RunProps) {
     ["waiting", "unknown"].includes(run.states[n.id].status),
   );
   const active = ["running", "paused", "waiting"].includes(run.status);
+  const waitingFor = (n: Doc, reason: string) => {
+    const row = run.states[n.id];
+    return (
+      guided &&
+      n.kind === "agent" &&
+      row.status === "waiting" &&
+      !row.approval &&
+      row.output?.reason === reason
+    );
+  };
+  const needsAuthorization = pending.some((n) =>
+    waitingFor(n, "host approval required"),
+  );
+  const reviewing = pending.some((n) => waitingFor(n, "review"));
+  const resume = () => act("resume", { revision: run.revision });
   const approvals = [
     run.approval,
     ...pending.map((n) => run.states[n.id].approval),
@@ -405,14 +479,12 @@ function Controls({ run, act }: RunProps) {
               {t("إيقاف مؤقت", "Pause")}
             </button>
           )}
-          {run.status !== "running" && (
-            <button
-              className="primary"
-              disabled={running}
-              onClick={() => act("resume")}
-            >
+          {run.status !== "running" && !needsAuthorization && (
+            <button className="primary" disabled={running} onClick={resume}>
               <Play />
-              {t("استئناف", "Resume")}
+              {reviewing
+                ? t("فحص المراجعة", "Check review")
+                : t("استئناف", "Resume")}
             </button>
           )}
           {run.status === "paused" &&
@@ -489,6 +561,26 @@ function Controls({ run, act }: RunProps) {
         const decide = (decision: string) =>
           act("decide", { node: n.id, revision: run.revision, decision });
         if ((!active && !unknown) || row.approval) return null;
+        if (waitingFor(n, "host approval required")) {
+          return (
+            <Authorization
+              key={run.revision + n.id}
+              run={run}
+              node={n}
+              resume={resume}
+            />
+          );
+        }
+        if (waitingFor(n, "review")) {
+          return (
+            <p role="status" key={n.id}>
+              {t(
+                "بانتظار المراجعة المستقلة. بعد قرار المراجع، اضغط «فحص المراجعة» لعرض التعديل إذا اجتاز الفحص.",
+                "Waiting for independent review. After the reviewer decides, select Check review to see a verified patch.",
+              )}
+            </p>
+          );
+        }
         return (
           <div className="conditions" key={n.id}>
             <b>
@@ -576,8 +668,8 @@ function Controls({ run, act }: RunProps) {
   );
 }
 
-export function Monitor() {
-  const { t } = useStudio();
+export function Monitor({ guided = false }: { guided?: boolean } = {}) {
+  const { t, openPage } = useStudio();
   const [latest, setRun] = useState<Doc>({});
   const [history, list] = useState<Doc[]>([]);
   const [archive, show] = useState<Doc>();
@@ -586,6 +678,14 @@ export function Monitor() {
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
   const generation = useRef(0);
+  useEffect(() => {
+    if (!guided || !latest.id) return;
+    const id = sessionStorage.getItem("studio-inspect");
+    if (id) {
+      sessionStorage.removeItem("studio-inspect");
+      if (id !== latest.id) void inspect(id);
+    }
+  }, [guided, latest.id]);
   function update(next: Doc) {
     generation.current++;
     setRun(next);
@@ -658,8 +758,12 @@ export function Monitor() {
   }, []);
   return (
     <fieldset disabled={busy}>
-      <Simulation run={latest} onUpdate={update} />
-      <Memory key={run.id} run={run} />
+      {!guided && (
+        <>
+          <Simulation run={latest} onUpdate={update} />
+          <Memory key={run.id} run={run} />
+        </>
+      )}
       <div className="monitor">
         {offline && (
           <p className="err" role="alert">
@@ -702,19 +806,30 @@ export function Monitor() {
             <section>
               <div className="line">
                 <Activity />
-                <h3>{t("غرفة التحكم", "Control room")}</h3>
+                <h3>
+                  {guided
+                    ? t("متابعة المهمة", "Task progress")
+                    : t("غرفة التحكم", "Control room")}
+                </h3>
                 <Badge status={run.status} />
                 <code>{run.id}</code>
               </div>
-              <Controls run={run} act={act} />
+              {!archive && <Controls run={run} act={act} guided={guided} />}
               <Budget run={run} />
             </section>
-            <Steps run={run} />
-            <Handoff run={run} />
-            <div className="grid">
-              <Events run={run} />
-              <Messages key={run.simulation} run={run} act={act} />
-            </div>
+            <Steps run={run} guided={guided} />
+            {!guided && <Handoff run={run} />}
+            {guided ? (
+              <details className="box">
+                <summary>{t("سجل الأحداث", "Event history")}</summary>
+                <Events run={run} />
+              </details>
+            ) : (
+              <div className="grid">
+                <Events run={run} />
+                <Messages key={run.simulation} run={run} act={act} />
+              </div>
+            )}
           </div>
         ) : (
           <p>
@@ -723,6 +838,11 @@ export function Monitor() {
               "Steps and results appear here when a run starts.",
             )}
           </p>
+        )}
+        {guided && (
+          <button onClick={() => openPage("home")}>
+            {t("العودة للرئيسية", "Back to home")}
+          </button>
         )}
       </div>
     </fieldset>

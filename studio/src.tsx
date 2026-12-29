@@ -25,7 +25,7 @@ import {
   Globe2,
   Activity,
   ChevronRight,
-  HardDrive,
+  Settings,
   Braces,
   ScanEye,
   Waypoints,
@@ -39,7 +39,23 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { Doc, Context, api, useStudio, entries, Diff, Edit } from "./shared";
+import {
+  Doc,
+  Context,
+  api,
+  useStudio,
+  entries,
+  Diff,
+  Edit,
+  switching,
+} from "./shared";
+import {
+  Studio,
+  useRegistry,
+  Switcher,
+  SettingsPage,
+  Projects,
+} from "./settings";
 import { Project, Definitions } from "./interview";
 import { Team, Skills, Features, Architecture, Budget, Library } from "./plan";
 import { Workflow as FlowEditor } from "./workflow";
@@ -52,6 +68,9 @@ import { Monitor } from "./monitor";
 import { Connectors } from "./connectors";
 import "@fontsource-variable/vazirmatn";
 import "./style.css";
+import { GuidedHome } from "./guided";
+import "./guided.css";
+import "./settings.css";
 
 function Diagram() {
   return (
@@ -247,7 +266,7 @@ function Dashboard() {
 }
 
 function Impact() {
-  const { state, plan, doc, t } = useStudio();
+  const { state, plan, doc, t, go, guided } = useStudio();
   const [old, baseline] = useState<Doc>();
   useEffect(() => {
     api("preview", { doc: state.saved })
@@ -271,49 +290,133 @@ function Impact() {
   });
   return (
     <>
-      <section>
-        <h3>{t("القواعد المطبّقة", "Matched rules")}</h3>
-        {plan.studio?.matches.map((x: Doc) => (
-          <div className="row" key={x.id}>
-            <b>{x.id}</b>
-            <p dir="ltr">
-              {x.when
-                .map((r: Doc) => [r.field, r.op, r.value].join(" "))
-                .join(" + ")}{" "}
-              → {x.actions.feature?.title} {x.actions.category}{" "}
-              {x.actions.skill}{" "}
-              {x.actions.assign && JSON.stringify(x.actions.assign)}
-            </p>
-          </div>
-        ))}
-        {!plan.studio?.matches.length && (
-          <p>{t("لا توجد قواعد مطبّقة", "No matching rules")}</p>
-        )}
-        {plan.studio?.manual.length > 0 && (
-          <p>
-            {t("الأولوية لتعديلاتك", "Manual overrides")} ·{" "}
-            {plan.studio.manual.join(", ")}
-          </p>
-        )}
-      </section>
-      {old && (
+      {state.draft && (
         <section>
-          <h3>{t("أثر التغيير على الخطة", "Plan impact")}</h3>
-          <Diff a={summary(old)} b={summary(plan)} />
+          <h3>{doc.name || state.project}</h3>
+          <p dir="auto">{doc.goal}</p>
+          {[
+            "users",
+            "platforms",
+            "stack",
+            "languages",
+            "constraints",
+            "acceptance",
+            "preserve",
+            "data",
+            "privacy",
+            "services",
+            "failure",
+            "deployment",
+            "rollback",
+            "evaluation",
+          ].map(
+            (key) =>
+              typeof doc[key] === "string" &&
+              doc[key] && (
+                <div className="row" key={key}>
+                  <b>
+                    {state.meta.questions[key]?.[t("ar", "en")] ||
+                      (
+                        {
+                          services: t("التكاملات", "Services"),
+                          deployment: t("النشر", "Deployment"),
+                          rollback: t("الاستعادة", "Rollback"),
+                        } as Doc
+                      )[key] ||
+                      key}
+                  </b>
+                  <p dir="auto">{doc[key]}</p>
+                </div>
+              ),
+          )}
+          <div className="row">
+            <h3>{t("الميزات المقترحة", "Proposed features")}</h3>
+            {plan.phase2.backlog.features.map((feature: Doc) => (
+              <details key={feature.id}>
+                <summary>{feature.title}</summary>
+                <p dir="auto">{feature.acceptance}</p>
+              </details>
+            ))}
+            <p>
+              {plan.phase2.team.roles
+                .filter((r: Doc) => state.meta.roles.includes(r.role))
+                .map((r: Doc) => r.role + " → " + (r.tool || "—"))
+                .join(" · ")}
+            </p>
+            {entries(plan.questions).map(([key, question]) => (
+              <p key={key}>{question}</p>
+            ))}
+          </div>
+          <div className="line">
+            <button onClick={() => go(1)}>
+              {t("تعديل بيانات المشروع", "Edit project details")}
+            </button>
+            <button onClick={() => go(6)}>
+              {t("مراجعة الميزات", "Review features")} ·{" "}
+              {plan.phase2.backlog.features.length}
+            </button>
+            <button onClick={() => go(4)}>
+              {t("مراجعة الفريق", "Review team")}
+            </button>
+          </div>
         </section>
       )}
-      <section>
-        <h3>{t("المحفوظ ← المسودة", "Saved → draft")}</h3>
-        <Diff a={state.saved} b={doc} />
-      </section>
+      <details open={!guided} className="box">
+        <summary>{t("تفاصيل المقارنة", "Comparison details")}</summary>
+        <section>
+          <h3>{t("القواعد المطبّقة", "Matched rules")}</h3>
+          {plan.studio?.matches.map((x: Doc) => (
+            <div className="row" key={x.id}>
+              <b>{x.id}</b>
+              <p dir="ltr">
+                {x.when
+                  .map((r: Doc) => [r.field, r.op, r.value].join(" "))
+                  .join(" + ")}{" "}
+                → {x.actions.feature?.title} {x.actions.category}{" "}
+                {x.actions.skill}{" "}
+                {x.actions.assign && JSON.stringify(x.actions.assign)}
+              </p>
+            </div>
+          ))}
+          {!plan.studio?.matches.length && (
+            <p>{t("لا توجد قواعد مطبّقة", "No matching rules")}</p>
+          )}
+          {plan.studio?.manual.length > 0 && (
+            <p>
+              {t("الأولوية لتعديلاتك", "Manual overrides")} ·{" "}
+              {plan.studio.manual.join(", ")}
+            </p>
+          )}
+        </section>
+        {old && (
+          <section>
+            <h3>{t("أثر التغيير على الخطة", "Plan impact")}</h3>
+            <Diff a={summary(old)} b={summary(plan)} />
+          </section>
+        )}
+        <section>
+          <h3>{t("المحفوظ ← المسودة", "Saved → draft")}</h3>
+          <Diff a={state.saved} b={doc} />
+        </section>
+      </details>
     </>
   );
 }
 
 function App() {
-  const [en, language] = useState(localStorage.getItem("language") === "en");
-  const t = (ar: string, english: string) => (en ? english : ar);
-  const [page, navigate] = useState(0),
+  const { t, save, data } = useRegistry();
+  const en = data.settings.language === "en";
+  const [guided, setGuided] = useState(
+    localStorage.getItem("studio-mode") !== "advanced",
+  );
+  const pageKey = "studio-page:" + sessionStorage.getItem("workspace");
+  const [page, navigate] = useState(
+      sessionStorage.getItem("interview")
+        ? 1
+        : guided && sessionStorage.getItem(pageKey) === "18"
+          ? 18
+          : 0,
+    ),
     [menu, toggle] = useState(false);
   const [doc, replace] = useState<Doc>({}),
     [state, store] = useState<Doc>(),
@@ -323,6 +426,7 @@ function App() {
     [notice, notify] = useState(""),
     [busy, lock] = useState(false),
     [pending, wait] = useState(true);
+  const [preset, setPreset] = useState<Doc>();
   const changed = JSON.stringify(doc) !== JSON.stringify(state?.doc);
   const draft = state?.draft || changed;
   const edit: Edit = (fn) => {
@@ -334,9 +438,19 @@ function App() {
     notify("");
   };
   function go(n: number) {
+    if (guided && ![0, 1, 4, 11, 13, 14, 18, 20].includes(n)) {
+      localStorage.setItem("studio-mode", "advanced");
+      setGuided(false);
+    }
+    sessionStorage.setItem(pageKey, String(n));
     navigate(n);
     toggle(false);
     window.scrollTo(0, 0);
+  }
+  function mode(simple: boolean) {
+    localStorage.setItem("studio-mode", simple ? "guided" : "advanced");
+    setGuided(simple);
+    go(0);
   }
   const sync = (s: Doc) => {
     store(s);
@@ -344,13 +458,19 @@ function App() {
     conflict(s.stale ? { ...s, doc: s.saved } : undefined);
   };
   useEffect(() => {
-    document.documentElement.dir = en ? "ltr" : "rtl";
-    document.documentElement.lang = en ? "en" : "ar";
-    localStorage.setItem("language", en ? "en" : "ar");
-  }, [en]);
-  useEffect(() => {
     api("state")
-      .then(sync)
+      .then((s) => {
+        sync(s);
+        if (
+          sessionStorage.getItem("interview") === "existing" &&
+          !Object.keys(s.doc).length
+        ) {
+          const initial = { mode: "existing" };
+          setPreset(initial);
+          replace(initial);
+        }
+        sessionStorage.removeItem("interview");
+      })
       .catch((e) => warn(e.message));
   }, []);
   useEffect(() => {
@@ -388,7 +508,7 @@ function App() {
         if (s.etag !== state.etag) {
           const next = await api("state");
           if (active) {
-            if (changed) conflict(next);
+            if (changed && doc !== preset) conflict(next);
             else sync(next);
           }
         }
@@ -398,10 +518,10 @@ function App() {
       active = false;
       clearInterval(timer);
     };
-  }, [state, busy, changed, remote]);
+  }, [state, busy, changed, remote, doc, preset]);
   useEffect(() => {
     const unload = (e: BeforeUnloadEvent) => {
-      if (changed) {
+      if (changed && !switching()) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -409,7 +529,11 @@ function App() {
     window.addEventListener("beforeunload", unload);
     return () => window.removeEventListener("beforeunload", unload);
   }, [changed]);
-  async function send(action: string, data: Doc = {}) {
+  async function send(
+    action: string,
+    data: Doc = {},
+    quiet = false,
+  ): Promise<Doc | undefined> {
     lock(true);
     notify("");
     try {
@@ -425,14 +549,16 @@ function App() {
         notify(result.name + " · v" + result.version);
       } else {
         sync(next);
-        notify(
-          action === "generate"
-            ? result.revision +
-                (result.render_error ? " · " + result.render_error : "")
-            : t("تم تحديث المشروع", "Project updated"),
-        );
+        if (!quiet)
+          notify(
+            action === "generate"
+              ? result.revision +
+                  (result.render_error ? " · " + result.render_error : "")
+              : t("تم تحديث المشروع", "Project updated"),
+          );
       }
       warn("");
+      return next;
     } catch (e: any) {
       if (e.status === 409) conflict(await api("state"));
       else notify(e.message);
@@ -441,7 +567,7 @@ function App() {
     }
   }
   const nav = [
-    t("نظرة عامة", "Overview"),
+    guided ? t("الرئيسية", "Home") : t("نظرة عامة", "Overview"),
     t("المشروع", "Project"),
     t("المقابلة", "Interview"),
     t("القواعد", "Rules"),
@@ -452,15 +578,18 @@ function App() {
     t("الميزانية", "Budget"),
     t("القوالب", "Templates"),
     t("سجل التغييرات", "History"),
-    t("معاينة الأثر", "Review changes"),
+    guided
+      ? t("مراجعة المسودة", "Review draft")
+      : t("معاينة الأثر", "Review changes"),
     t("سير العمل", "Workflow"),
     t("لوحة المهام", "Board"),
     t("الموافقات", "Approvals"),
     t("فحوص الجودة", "Quality"),
     "GitHub",
     t("مكتبة الوكلاء", "Profiles"),
-    t("غرفة التحكم", "Monitor"),
+    guided ? t("متابعة التنفيذ", "Runs") : t("غرفة التحكم", "Monitor"),
     t("الموصلات", "Connectors"),
+    t("الإعدادات", "Settings"),
   ];
   const icons = [
     LayoutDashboard,
@@ -483,11 +612,13 @@ function App() {
     UsersRound,
     Radio,
     Plug,
+    Settings,
   ];
   if (!state || !plan)
     return (
       <div className="loading">
         {error || "AgentC Studio …"}
+        {error && <Projects />}
         {error && state && (
           <button onClick={() => send("discard")}>
             {t("تجاهل المسودة", "Discard draft")}
@@ -496,10 +627,80 @@ function App() {
       </div>
     );
   const ready = !pending && !busy && !error && !remote;
+  const guard = {
+    path: state.path,
+    changed,
+    busy,
+    saveDraft: async () => {
+      if (remote)
+        throw new Error(
+          t("راجع تعارض النسخ قبل الحفظ", "Review conflicting changes first"),
+        );
+      await api("draft", { doc, etag: state.etag, resolve: !!state.stale });
+      sync(await api("state"));
+    },
+  };
   const generate =
     !!doc.name && !!doc.diagrams && !entries(plan.diagrams.missing).length;
+  async function startBoardRun(
+    candidate: Doc,
+    simulation: string,
+    single: boolean,
+  ) {
+    if (!ready) return;
+    lock(true);
+    notify("");
+    let saved = false;
+    try {
+      const runs = await api("run.list");
+      if (
+        runs.length &&
+        !["success", "failure", "stopped"].includes(runs[0].status)
+      ) {
+        go(18);
+        notify(
+          t(
+            "في طلب تشغيل سابق لم ينتهِ. راجعه قبل بدء طلب جديد.",
+            "Finish the previous run before requesting another.",
+          ),
+        );
+        return;
+      }
+      const result = await api("save", {
+        doc: candidate,
+        etag: state!.etag,
+        resolve: !!state!.stale,
+      });
+      saved = true;
+      sync({ ...state, ...result });
+      await api(single ? "guided.start" : "run.start", {
+        simulation,
+        etag: result.etag,
+      });
+      go(18);
+    } catch (e: any) {
+      if (e.status === 409) conflict(await api("state"));
+      if (saved) {
+        go(18);
+        notify(
+          t(
+            "حُفظ المسار. تعذّر تأكيد بدء التشغيل، راجع السجل قبل تكرار الطلب.",
+            "Workflow saved. Start unconfirmed. Check run history before retrying.",
+          ) +
+            " " +
+            e.message,
+        );
+      } else notify(e.message);
+    } finally {
+      lock(false);
+    }
+  }
   const panels = [
-    <Dashboard />,
+    guided ? (
+      <GuidedHome blocked={!!remote || !!error} ready={ready} />
+    ) : (
+      <Dashboard />
+    ),
     <Project />,
     <Definitions key="q" />,
     <Definitions key="r" rules />,
@@ -512,15 +713,35 @@ function App() {
     <Library key="h" history />,
     <Impact />,
     <FlowEditor />,
-    <Board />,
+    <Board startRun={startBoardRun} ready={ready} />,
     <Permissions />,
     <Quality />,
     <GitHub />,
     <Profiles />,
-    <Monitor />,
+    <Monitor guided={guided} />,
     <Connectors />,
+    <>
+      <section className="line">
+        <button onClick={() => go(1)}>
+          <FolderOpen />
+          {t("إعدادات المشروع", "Project settings")}
+        </button>
+        <button onClick={() => mode(!guided)}>
+          <Settings />
+          {guided
+            ? t("الإعدادات المتقدمة", "Advanced settings")
+            : t("الوضع المبسّط", "Guided mode")}
+        </button>
+      </section>
+      <SettingsPage {...guard} />
+    </>,
   ];
   const openPage = (key: string) => {
+    if (key === "reviewWorkflow") {
+      setGuided(false);
+      return go(18);
+    }
+    if (key === "home") return go(0);
     const i = [
       "workflow",
       "board",
@@ -536,6 +757,7 @@ function App() {
   return (
     <Context.Provider
       value={{
+        guided,
         doc,
         state,
         plan,
@@ -566,15 +788,12 @@ function App() {
           </span>
           AgentC <i>Studio</i>
         </div>
-        <div className="project">
-          <FolderOpen />
-          <strong>{state.project}</strong>
-          <span className="dot" />
-        </div>
-        <nav>
-          {[
-            0, 1, 12, 13, 18, 14, 15, 16, 3, 4, 17, 5, 19, 6, 7, 8, 2, 9, 10,
-          ].map((i) => {
+        <Switcher {...guard} />
+        <nav className={guided ? "guided-nav" : undefined}>
+          {(guided
+            ? [0, 13, 18, 4, 14, 20]
+            : [0, 1, 12, 13, 18, 14, 15, 16, 3, 4, 17, 5, 19, 6, 7, 8, 2, 9, 10]
+          ).map((i) => {
             const title = nav[i];
             const Icon = icons[i];
             return (
@@ -599,13 +818,23 @@ function App() {
             );
           })}
         </nav>
-        <div className="local">
-          <HardDrive />
-          {t("جلسة محلية", "Local session")}
-          <span className="dot" />
-        </div>
+        <button className="mode-switch" onClick={() => mode(!guided)}>
+          <Layers3 />
+          {guided
+            ? t("الوضع المتقدم", "Advanced mode")
+            : t("الوضع المبسّط", "Guided mode")}
+        </button>
+        {!guided && (
+          <button
+            className={"local" + (page === 20 ? " active" : "")}
+            onClick={() => go(20)}
+          >
+            <Settings />
+            {nav[20]}
+          </button>
+        )}
       </aside>
-      <main>
+      <main className={guided ? "guided" : ""}>
         <header>
           <button
             className="mobile"
@@ -620,71 +849,121 @@ function App() {
           </span>
           <b>{nav[page]}</b>
           <div className="grow" />
-          <button className="bare" onClick={() => language(!en)}>
+          <button
+            className="bare"
+            onClick={() =>
+              save({ language: en ? "ar" : "en" }).catch((e) =>
+                notify(e.message),
+              )
+            }
+          >
             <Globe2 />
             {t("EN", "عربي")}
           </button>
-          <button className="bare" disabled={busy} onClick={() => go(11)}>
-            <ScanEye />
-            {t("معاينة", "Review")}
-            {draft && <span className="dot" />}
-          </button>
-          <button
-            className="primary"
-            disabled={!ready || (!draft && !generate && page === 7)}
-            onClick={() =>
-              draft
-                ? send("save")
+          {!guided && (
+            <button className="bare" disabled={busy} onClick={() => go(11)}>
+              <ScanEye />
+              {t("معاينة", "Review")}
+              {draft && <span className="dot" />}
+            </button>
+          )}
+          {guided ? (
+            draft &&
+            page !== 0 && (
+              <button
+                className="primary"
+                disabled={!ready}
+                onClick={() => send("save")}
+              >
+                <Save />
+                {t("حفظ التعديلات", "Save changes")}
+              </button>
+            )
+          ) : (
+            <button
+              className="primary"
+              disabled={!ready || (!draft && !generate && page === 7)}
+              onClick={() =>
+                draft
+                  ? send("save")
+                  : generate
+                    ? send("generate")
+                    : go(!doc.name ? 1 : 7)
+              }
+            >
+              {draft ? <Save /> : <FilePlus2 />}
+              {draft
+                ? t("حفظ التعديلات", "Save changes")
                 : generate
-                  ? send("generate")
-                  : go(!doc.name ? 1 : 7)
-            }
-          >
-            {draft ? <Save /> : <FilePlus2 />}
-            {draft
-              ? t("حفظ التعديلات", "Save changes")
-              : generate
-                ? t("توليد خطة", "Generate plan")
-                : t("تجهيز الخطة", "Set up plan")}
-          </button>
+                  ? t("توليد خطة", "Generate plan")
+                  : t("تجهيز الخطة", "Set up plan")}
+            </button>
+          )}
         </header>
         <article>
-          <div className="line title">
-            <h2 className="grow">{nav[page]}</h2>
-            {draft && (
-              <>
-                <button
-                  className="bare"
-                  disabled={busy || !!remote}
-                  onClick={() =>
-                    changed ? replace(state.doc) : send("discard")
-                  }
-                >
-                  <Undo2 />
-                  {changed
-                    ? t("تراجع", "Reset")
-                    : t("تجاهل المسودة", "Discard draft")}
+          {state.draft &&
+            !!(state.doc.goal || state.doc.features?.length) &&
+            !remote &&
+            (!guided || page !== 0) &&
+            [0, 1, 20].includes(page) && (
+              <div className="note line" role="status">
+                <FileText />
+                <div className="grow">
+                  <b>
+                    {t("مسودة المشروع المشتركة", "Shared project draft")} ·{" "}
+                    {state.doc.name || state.project}
+                  </b>
+                  <small>
+                    {t(
+                      "راجعها قبل حفظ التعديلات. الحفظ لا يبدأ التنفيذ.",
+                      "Review before saving. Saving does not start a run.",
+                    )}
+                  </small>
+                </div>
+                <button disabled={busy} onClick={() => go(11)}>
+                  <ScanEye />
+                  {t("مراجعة المسودة", "Review draft")}
                 </button>
-                <button
-                  disabled={!changed || !ready}
-                  onClick={() => send("draft")}
-                >
-                  <Save />
-                  {t("حفظ كمسودة", "Save draft")}
-                </button>
-              </>
+              </div>
             )}
-            <span className="status">
-              <span className="dot" />
-              {pending
-                ? t("تحديث", "Updating")
-                : error
-                  ? t("راجع المدخلات", "Invalid inputs")
-                  : draft
-                    ? t("مسودة", "Draft")
-                    : t("متزامن", "Synced")}
-            </span>
-          </div>
+          {(!guided || page !== 0) && (
+            <div className="line title">
+              <h2 className="grow">{nav[page]}</h2>
+              {draft && (
+                <>
+                  <button
+                    className="bare"
+                    disabled={busy || !!remote}
+                    onClick={() =>
+                      changed ? replace(state.doc) : send("discard")
+                    }
+                  >
+                    <Undo2 />
+                    {changed
+                      ? t("تراجع", "Reset")
+                      : t("تجاهل المسودة", "Discard draft")}
+                  </button>
+                  <button
+                    disabled={!changed || !ready}
+                    onClick={() => send("draft")}
+                  >
+                    <Save />
+                    {t("حفظ كمسودة", "Save draft")}
+                  </button>
+                </>
+              )}
+              <span className="status">
+                <span className="dot" />
+                {pending
+                  ? t("تحديث", "Updating")
+                  : error
+                    ? t("راجع المدخلات", "Invalid inputs")
+                    : draft
+                      ? t("مسودة", "Draft")
+                      : t("متزامن", "Synced")}
+              </span>
+            </div>
+          )}
           {remote && (
             <section>
               <h3>{t("تغيّر المشروع أثناء التعديل", "Concurrent changes")}</h3>
@@ -725,4 +1004,8 @@ function App() {
     </Context.Provider>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <Studio>
+    <App />
+  </Studio>,
+);

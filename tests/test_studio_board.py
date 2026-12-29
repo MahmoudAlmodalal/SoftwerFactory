@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/agentc/scripts"))
@@ -61,6 +62,44 @@ class Board(unittest.TestCase):
         )
         self.assertFalse(self.call("move", id="a", column="review")["trigger"])
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_prepare_is_read_only_and_proposes_only_explicit_safe_files(self):
+        (self.root / "reports.py").write_text("pass")
+        (self.root / ".env").touch()
+        (self.root / "alias.py").symlink_to(self.root / "reports.py")
+        self.board["cards"][1].update(
+            title="Review reports.py .env alias.py ../private.py", tasks=[]
+        )
+        with patch("managers.shutil.which", return_value="/bin/codex"):
+            result = self.call(
+                "prepare",
+                id="a",
+                doc={"routing": {"allowed": ["codex"], "tokens": 700}},
+            )
+        node = result["workflow"]["nodes"][0]
+        self.assertEqual(node["paths"], ["reports.py"])
+        self.assertEqual(node["host"], "codex")
+        self.assertEqual(result["tokens"], 700)
+        self.assertEqual(result["environment"], {"codex": "git_required"})
+        self.assertFalse((self.root / ".agentc").exists())
+        self.assertFalse((self.home / ".config").exists())
+
+    def test_prepare_keeps_planned_gates_and_never_claims_execution(self):
+        self.board["cards"][1]["tasks"] = ["search-build"]
+        doc = {
+            "goal": "Search",
+            "features": [
+                {"id": "search", "title": "Search", "allowed_paths": ["search.py"]}
+            ],
+        }
+        result = self.call("prepare", id="a", doc=doc)
+        self.assertEqual(result["dependencies"], ["search-spec"])
+        approval, build = result["workflow"]["nodes"]
+        self.assertEqual(approval["kind"], "approval")
+        self.assertEqual(build["tokens"], 4000)
+        self.assertEqual(build["paths"], ["search.py"])
+        self.assertNotIn("run", result)
+        self.assertFalse((self.home / ".config").exists())
 
     def test_invalid_hierarchy_and_execution_claims_are_rejected(self):
         for field, value in [
@@ -139,9 +178,11 @@ class Board(unittest.TestCase):
         def move(key):
             return self.call("move", id=key, column="review", saved=saved)
 
-        self.assertEqual(move("a")["trigger"], "preview")
+        unlinked = move("a")
+        self.assertEqual(unlinked["trigger"], "preview")
+        self.assertEqual(unlinked["reason"], "not_linked")
         self.call("pin", id="a", saved=saved, workflow=workflow)
-        self.assertEqual(move("f")["trigger"], "preview")
+        self.assertEqual(move("f")["reason"], "parent")
         started = move("a")
         self.assertEqual(started["run"]["status"], "waiting")
         self.assertTrue(started["run"]["approval"])

@@ -27,6 +27,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "studio"
 BUILTIN = "python-project"
 LIMIT = 1_048_576
 SERVICES = {
+    "guided": "studio_guided",
     "run": "studio_run",
     "board": "studio_board",
     "profile": "studio_profiles",
@@ -116,7 +117,7 @@ class Workspace:
             "draft": bool(draft),
             "stale": bool(draft and draft["base"] != fingerprint(saved)),
             "revision": revision,
-            "etag": fingerprint([saved, draft, revision]),
+            "etag": fingerprint([str(self.root), saved, draft, revision]),
         }
 
     def templates(self):
@@ -125,8 +126,14 @@ class Workspace:
             and not self.library.is_relative_to(self.root),
             "Use a separate, unlinked template directory",
         )
+        return self.templates_for_home(self.home)
+
+    @staticmethod
+    def templates_for_home(home):
+        library = home / ".config/agentc/templates"
+        check(library.resolve() == library, "Refusing linked template directory")
         options = [{"name": BUILTIN, "version": 1}]
-        for path in sorted(self.library.glob("*.json")):
+        for path in sorted(library.glob("*.json")):
             match = re.fullmatch(
                 r"([A-Za-z][A-Za-z0-9_-]{0,48})\.([1-9][0-9]{0,8})\.json", path.name
             )
@@ -207,6 +214,15 @@ class Workspace:
                 if data.get("etag") and data["etag"] != snapshot["etag"]:
                     raise Conflict("Review the latest project before continuing")
             service = importlib.import_module(SERVICES[group])
+            if action == "guided.start":
+                check(data.get("etag") == snapshot["etag"] and not snapshot["draft"],
+                      "Save and recheck the current workflow first")
+                result = service.request(self.root, self.home, "guided.check", {"doc": snapshot["saved"]})
+                check(result["ready"] and result["simulation"] == data.get("simulation"),
+                      "Review a fresh readiness check")
+                return importlib.import_module("studio_run").request(
+                    self.root, self.home, "run.start", {"simulation": result["simulation"]}
+                )
             return service.request(
                 self.root, self.home, action, {**data, "saved": snapshot["saved"]}
             )
@@ -295,6 +311,12 @@ class Workspace:
 
 
 def server(workspace, port=0):
+    from studio_projects import Projects
+
+    if isinstance(workspace, Workspace):
+        projects = Projects(workspace.home, workspace.root)
+    else:
+        projects = Projects(Path.home(), workspace)
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
@@ -351,7 +373,7 @@ def server(workspace, port=0):
                 size = int(self.headers.get("Content-Length", "0"))
                 check(0 < size <= LIMIT, "Invalid request size")
                 body = json.loads(self.rfile.read(size))
-                self.reply(200, workspace.request(body["action"], body))
+                self.reply(200, projects.request(body["action"], body))
             except Conflict as exc:
                 self.reply(409, {"error": str(exc)})
             except (
@@ -376,7 +398,7 @@ def server(workspace, port=0):
 def cli(argv):
     group = argv[0]
     parser = argparse.ArgumentParser(prog="agentc " + group)
-    parser.add_argument("--project", type=Path, default=Path.cwd())
+    parser.add_argument("--project", type=Path, default=None if group == "studio" else Path.cwd())
     if group == "studio":
         parser.add_argument("--port", type=int, default=0)
     else:
@@ -406,9 +428,8 @@ def cli(argv):
         parser.add_argument("--id")
         parser.add_argument("--resolve", action="store_true")
     args = parser.parse_args(argv[1:])
-    workspace = Workspace(args.project, Path.home())
     if group == "studio":
-        http, url = server(workspace, args.port)
+        http, url = server(args.project, args.port)
         with http:
             print(url, flush=True)
             try:
@@ -416,6 +437,7 @@ def cli(argv):
             except KeyboardInterrupt:
                 pass
     else:
+        workspace = Workspace(args.project, Path.home())
         data = vars(args)
         if args.input:
             data["patch"] = (

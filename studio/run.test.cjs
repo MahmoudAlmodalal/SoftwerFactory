@@ -29,6 +29,7 @@ async function run() {
     page.on("pageerror", (e) => errors.push(e.message));
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
+    await page.addInitScript(() => localStorage.setItem("studio-mode", "advanced"));
     await page.goto(url);
     await click("EN");
     await click("Monitor");

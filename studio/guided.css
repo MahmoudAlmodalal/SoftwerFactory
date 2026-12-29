@@ -1,0 +1,159 @@
+.mode-switch {
+  margin: 16px 0;
+  background: #1b2a41;
+  border-color: #344258;
+  color: #dce4f2;
+}
+.mode-switch:hover:not(:disabled) {
+  background: #233652;
+}
+.guided-home {
+  max-width: 940px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.guide-progress {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0;
+  margin: 0 0 24px;
+}
+.guide-progress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.guide-progress li:not(:last-child) {
+  flex: 1;
+}
+.guide-progress li:not(:last-child):after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.guide-progress span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: #e4eaf3;
+  border-radius: 50%;
+}
+.guide-progress .active {
+  color: var(--primary);
+}
+.guide-progress .active span {
+  background: var(--primary);
+  color: white;
+}
+.guide-actions,
+.guide-check,
+.recent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+}
+.guide-actions {
+  justify-content: flex-end;
+}
+.guide-actions button {
+  min-height: 45px;
+}
+.guide-check,
+.recent-row {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%;
+  text-align: start;
+}
+.guide-check b {
+  min-width: 105px;
+}
+.guide-check small {
+  flex: 1;
+  min-width: 135px;
+}
+.guide-check.ok svg {
+  color: var(--primary);
+}
+.guide-check.blocked svg,
+.guide-check.blocked b {
+  color: #b53c28;
+}
+.guide-check details[open] {
+  flex-basis: 100%;
+}
+.guide-check summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+#checks {
+  scroll-margin-top: 98px;
+}
+.guide-review code,
+.task-authorization code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.task-authorization,
+.guided section {
+  overflow-wrap: anywhere;
+}
+.task-authorization dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 14px;
+}
+.task-authorization dd {
+  margin: 0;
+}
+.reviewed-diff span {
+  display: block;
+}
+.reviewed-diff [data-mark="+"] {
+  background: #dcfce7;
+  color: #14532d;
+}
+.reviewed-diff [data-mark="-"] {
+  background: #fee2e2;
+  color: #991b1b;
+}
+@media (max-width: 600px) {
+  .guide-progress {
+    gap: 5px;
+    margin-bottom: 16px;
+  }
+  .guide-progress li {
+    font-size: 12px;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+  .guide-progress li:not(:last-child):after {
+    display: none;
+  }
+  .guide-actions small {
+    flex-basis: 100%;
+  }
+  .guide-actions button {
+    flex: 1;
+  }
+  .guided .status {
+    display: inline-flex;
+  }
+  .guide-check {
+    gap: 8px;
+  }
+  .guide-check small {
+    flex-basis: 100%;
+  }
+}

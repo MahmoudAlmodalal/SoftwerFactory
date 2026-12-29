@@ -4,6 +4,7 @@ export type Doc = Record<string, any>;
 export type Lang = (ar: string, en: string) => string;
 export type Edit = (change: (doc: Doc) => void) => void;
 export type PlanState = {
+  guided: boolean;
   doc: Doc;
   meta: Doc;
   refreshModels: () => Promise<void>;
@@ -13,7 +14,11 @@ export type PlanState = {
   edit: Edit;
   go: (n: number) => void;
   openPage: (key: string) => void;
-  send: (action: string, data?: Doc) => Promise<void>;
+  send: (
+    action: string,
+    data?: Doc,
+    quiet?: boolean,
+  ) => Promise<Doc | undefined>;
   replace: (d: Doc) => void;
 };
 export const Context = createContext<PlanState>(null!);
@@ -53,8 +58,32 @@ export function config(doc: Doc) {
 }
 const fragment = location.hash.slice(1);
 if (fragment) {
+  if (fragment !== sessionStorage.getItem("studio")) {
+    sessionStorage.removeItem("workspace");
+    sessionStorage.removeItem("interview");
+  }
   sessionStorage.setItem("studio", fragment);
   history.replaceState(null, "", "/");
+}
+// A document is bound to a single workspace. Old callbacks cannot target the
+// next project, even while the browser is navigating to it.
+let workspace = sessionStorage.getItem("workspace") || "";
+const requests = new AbortController();
+export function bindWorkspace(id: string) {
+  workspace = id;
+  sessionStorage.setItem("workspace", id);
+}
+export function switchWorkspace(result: Doc) {
+  sessionStorage.setItem("workspace", result.workspace);
+  sessionStorage.setItem(
+    "interview",
+    result.existing ? "existing" : result.interview ? "new" : "",
+  );
+  requests.abort();
+  location.reload();
+}
+export function switching() {
+  return requests.signal.aborted;
 }
 export async function api(action: string, data: Doc = {}) {
   const r = await fetch("/api", {
@@ -63,9 +92,15 @@ export async function api(action: string, data: Doc = {}) {
       "Content-Type": "application/json",
       "X-Studio": sessionStorage.getItem("studio") || "",
     },
-    body: JSON.stringify({ ...data, action }),
+    signal: requests.signal,
+    body: JSON.stringify({
+      ...data,
+      action,
+      workspace: workspace || undefined,
+    }),
   });
   const body = await r.json();
+  requests.signal.throwIfAborted();
   if (!r.ok) throw Object.assign(new Error(body.error), { status: r.status });
   return body;
 }

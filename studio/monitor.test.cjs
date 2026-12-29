@@ -133,6 +133,7 @@ async function testMonitor() {
         });
       return route.fulfill({ json: run });
     });
+    await page.addInitScript(() => localStorage.setItem("studio-mode", "advanced"));
     await page.goto(url);
     const button = (name) => page.getByRole("button", { name, exact: true });
     const click = (name) => button(name).click();
@@ -166,11 +167,14 @@ async function testMonitor() {
     await see("100% used");
     await see("request-123");
     await button("Review permissions").waitFor();
+    const workspace = await page.evaluate(() => sessionStorage.getItem("workspace"));
+    assert.ok(workspace);
     assert.deepEqual(requests, [
-      { action: "run.pause", id: run.id },
-      { action: "run.resume", id: run.id },
+      { action: "run.pause", id: run.id, workspace },
+      { action: "run.resume", id: run.id, workspace, revision: "v2" },
       {
         action: "run.decide",
+        workspace,
         id: run.id,
         node: "gate",
         decision: "approve",
