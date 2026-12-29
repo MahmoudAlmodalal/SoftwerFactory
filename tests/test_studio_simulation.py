@@ -97,3 +97,19 @@ class Simulation(unittest.TestCase):
             ]
         )
         self.assertEqual(result["graph"]["nodes"][0]["permissions"]["cli"], "deny")
+
+    def test_inherited_budget_limits_execution(self):
+        doc = {
+            "studio": {
+                "template": {
+                    "name": "basic",
+                    "version": 1,
+                    "settings": {"routing": {"tokens": 150}},
+                },
+                "workflow": {"nodes": [{"kind": "approval", "id": "review"}]},
+            }
+        }
+        self.assertEqual(simulation.preview(self.root, self.home, doc)["budget"], 150)
+        doc["studio"]["workflow"]["budget"] = 151
+        with self.assertRaisesRegex(ValueError, "ceiling"):
+            simulation.preview(self.root, self.home, doc)

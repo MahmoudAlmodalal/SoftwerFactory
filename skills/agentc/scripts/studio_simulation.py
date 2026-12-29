@@ -10,7 +10,7 @@ import studio_permissions
 import studio_profiles
 import subscription
 import workflow
-from customize import check
+from customize import check, settings
 from design_gate import fingerprint
 
 
@@ -132,7 +132,13 @@ def preview(root, home, doc):
     graph = workflow.compile_graph(raw)
     check(len(graph["nodes"]) <= 256, "Workflow exceeds 256 steps")
     blockers = []
-    budget = raw.get("budget", doc.get("routing", {}).get("tokens", 0))
+    routing = {**settings(config)["routing"], **doc.get("routing", {})}
+    ceiling = routing.get("tokens")
+    check(
+        ceiling is None or type(ceiling) is int and ceiling > 0,
+        "Invalid project ceiling",
+    )
+    budget = raw.get("budget", ceiling or 0)
     check(type(budget) is int and budget >= 0, "Invalid workflow budget")
     graph.update(
         budget=budget,
@@ -200,9 +206,7 @@ def preview(root, home, doc):
     if conflicts:
         blockers.append("Resolve overlapping write paths")
     check(
-        not (
-            doc.get("routing", {}).get("tokens") and budget > doc["routing"]["tokens"]
-        ),
+        not ceiling or budget <= ceiling,
         "Workflow budget exceeds project ceiling",
     )
     graph["head"] = _head(root)
