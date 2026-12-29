@@ -13,19 +13,26 @@ import {
   useStudio,
 } from "./shared";
 import { PermissionFields } from "./permissions";
+import { ModelField, RefreshModels } from "./models";
 
 function AgentFields({
   value,
+  pinned,
   change,
   prompts,
 }: {
   value: Doc;
+  pinned?: Doc;
   change: (value: Doc) => void;
   prompts: string[];
 }) {
   const { t, meta } = useStudio();
+  const host = value.host ?? pinned?.host;
+  const model =
+    value.model ?? (host === pinned?.host ? pinned?.model : undefined);
   const update = (k: string, v: any) => {
     const next = { ...value };
+    if (k === "host") delete next.model;
     set(next, k, v);
     change(next);
   };
@@ -39,16 +46,17 @@ function AgentFields({
         />
         <Field
           label={t("الأداة", "Host")}
-          value={value.host}
+          value={host}
           options={meta.modelHosts}
           on={(v) => update("host", v)}
         />
-        <Field
-          label={t("النموذج", "Model")}
-          value={value.model}
-          on={(v) => update("model", v)}
-          ltr
-        />
+        {host && (
+          <ModelField
+            host={host}
+            value={model}
+            on={(v) => update("model", v)}
+          />
+        )}
         <Field
           label={t("ميزانية الرموز", "Token budget")}
           type="number"
@@ -275,7 +283,10 @@ export function Profiles() {
         </div>
         <div className="body">
           {kind === "agents" && (
-            <AgentFields value={value} change={change} prompts={prompts} />
+            <>
+              <RefreshModels />
+              <AgentFields value={value} change={change} prompts={prompts} />
+            </>
           )}
           {kind === "prompts" && (
             <Field
@@ -447,6 +458,7 @@ export function Profiles() {
                   )}
                 </p>
                 <AgentFields
+                  pinned={item}
                   prompts={Object.keys(config.prompts ?? {})}
                   value={config.agentOverrides?.[id] ?? {}}
                   change={(next) =>

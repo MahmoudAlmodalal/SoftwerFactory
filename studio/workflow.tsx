@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Doc, Field, JsonField, Tags, entries, useStudio } from "./shared";
 import { NodePermissions } from "./permissions";
+import { ModelField, RefreshModels } from "./models";
 import "./workflow.css";
 
 const kinds = {
@@ -125,7 +126,11 @@ export function NodeFields({
   node: Doc;
   change: (patch: Doc) => void;
 }) {
-  const { t, doc } = useStudio();
+  const { t, doc, meta } = useStudio();
+  const inheritedHost =
+    doc.studio?.agentOverrides?.[node.agent]?.host ??
+    doc.studio?.agents?.[node.agent]?.host;
+  const modelHost = node.host || inheritedHost;
   const { kind, when = {}, github = {} } = node;
   const condition = (p: Doc) => change({ when: { ...when, ...p } });
   const git = (p: Doc) => change({ github: { ...github, ...p } });
@@ -153,7 +158,12 @@ export function NodeFields({
             label={t("الوكيل المكلّف", "Assigned agent")}
             options={agents}
             value={node.agent}
-            on={(agent) => change({ agent: agent || undefined })}
+            on={(agent) =>
+              change({
+                agent: agent || undefined,
+                ...(!node.host && kind === "agent" ? { model: undefined } : {}),
+              })
+            }
           />
           {kind !== "approval" && (
             <>
@@ -182,15 +192,20 @@ export function NodeFields({
           <Field
             label={t("المشغّل", "Host")}
             ltr
+            options={meta.modelHosts}
             value={node.host}
-            on={(host) => change({ host: host || undefined })}
+            on={(host) => change({ host: host || undefined, model: undefined })}
           />
-          <Field
-            label={t("النموذج", "Model")}
-            ltr
-            value={node.model}
-            on={(model) => change({ model: model || undefined })}
-          />
+          {modelHost && (
+            <>
+              <ModelField
+                host={modelHost}
+                value={node.model}
+                on={(model) => change({ model: model || undefined })}
+              />
+              <RefreshModels />
+            </>
+          )}
           <Tags
             label={t("مسارات الملفات", "Paths")}
             value={node.paths || []}

@@ -38,6 +38,10 @@ async function run() {
     await click("EN");
     await click("Workflow");
     await click("Add agent");
+    await field("Host").selectOption("agy");
+    await field("Model").selectOption("gemini-4-neon-low");
+    await field("Host").selectOption("codex");
+    assert.equal(await field("Model").inputValue(), "");
     await field("Node title").fill("Prepare patch");
     await field("Prompt").fill("Update docs");
     await click("Add approval");

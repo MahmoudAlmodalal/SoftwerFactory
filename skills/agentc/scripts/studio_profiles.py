@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing
 from stat import S_ISREG
 
+import model_catalog
 import studio_permissions
 import workflow
 from customize import ID, check, keys, strings
@@ -60,6 +61,8 @@ def resolve(config, node):
     variables = {}
     for layer in [*layers, node]:
         _agent_fields(layer, key)
+        if "host" in layer and layer["host"] != result.get("host"):
+            result.pop("model", None)
         if layer.get("prompt"):
             result.pop("promptId", None)
         if layer.get("promptId"):
@@ -253,6 +256,10 @@ def request(root, home, action, data):
         if action == "profile.save":
             value = data["value"]
             key = _validate(kind, value)
+            if kind == "agents" and (value.get("host") or value.get("model")):
+                model_catalog.validate_model(
+                    value.get("host"), value.get("model") or None, home
+                )
         else:
             check(
                 action

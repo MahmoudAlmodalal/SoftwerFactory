@@ -48,6 +48,14 @@ class Profiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "agent"):
             profiles.resolve({}, node)
 
+    def test_host_changes_do_not_inherit_another_hosts_model(self):
+        config = {"agents": {"dev": {"host": "claude", "model": "sonnet"}}}
+        node = {"agent": "dev", "kind": "agent"}
+        self.assertEqual(profiles.resolve(config, node)["model"], "sonnet")
+        self.assertNotIn("model", profiles.resolve(config, dict(node, host="codex")))
+        config["agentOverrides"] = {"dev": {"host": "codex"}}
+        self.assertNotIn("model", profiles.resolve(config, node))
+
     def test_prompt_variables_render_once_and_must_be_bound(self):
         config = {
             "agents": {"qa": {"promptId": "check", "variables": {"feature": "cart"}}},
@@ -74,6 +82,28 @@ class Profiles(unittest.TestCase):
 
     def request(self, action, **data):
         return profiles.request(self.root, self.home, "profile." + action, data)
+
+    def test_agent_model_must_be_listed_for_the_selected_host(self):
+        cache = self.home / ".codex/models_cache.json"
+        cache.parent.mkdir()
+        cache.write_text('{"models":[{"slug":"listed"}]}')
+        agent = dict(id="dev", title="Dev", host="codex", model="listed")
+        self.request("save", kind="agents", value=agent)
+        cache.write_text('{"models":[{"slug":"replacement"}]}')
+        with self.assertRaises(ValueError):
+            self.request("save", kind="agents", value=agent)
+        self.assertEqual(self.request("get", kind="agents", id="dev")["value"], agent)
+
+    def test_agent_import_observes_host_model_requirements(self):
+        agent = dict(id="dev", title="Dev", host="codex")
+        self.request("save", kind="agents", value=agent)
+        for host in ("agy", "opencode"):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                self.request(
+                    "import",
+                    bundle=dict(schema=1, kind="agents", value=dict(agent, host=host)),
+                )
+        self.assertEqual(self.request("get", kind="agents", id="dev")["version"], 1)
 
     def test_library_shared_between_projects_restore_appends_a_new_version(self):
         v1 = {"id": "brief", "title": "Brief", "prompt": "Analyze"}
