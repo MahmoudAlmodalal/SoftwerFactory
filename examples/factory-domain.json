@@ -1,0 +1,28 @@
+{
+  "title": "إدارة ورشة الصيانة",
+  "entities": [
+    {
+      "id": "devices",
+      "title": "الأجهزة",
+      "fields": [
+        {"name": "name", "label": "اسم الجهاز", "type": "text"},
+        {"name": "code", "label": "الرقم التسلسلي", "type": "text"}
+      ],
+      "unique": [["code"]]
+    },
+    {
+      "id": "repairs",
+      "title": "طلبات الصيانة",
+      "fields": [
+        {"name": "device", "label": "الجهاز", "type": "reference", "ref": "devices"},
+        {"name": "day", "label": "تاريخ الاستلام", "type": "date"},
+        {"name": "cost", "label": "التكلفة", "type": "number"},
+        {"name": "notes", "label": "ملاحظات", "type": "text", "required": false}
+      ],
+      "unique": [["device", "day"]]
+    }
+  ],
+  "reports": [
+    {"id": "repair_report", "title": "تكاليف الصيانة", "entity": "repairs"}
+  ]
+}
