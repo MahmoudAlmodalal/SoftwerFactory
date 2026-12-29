@@ -1,0 +1,44 @@
+.board-lanes {
+  display: flex;
+  gap: 14px;
+  overflow: auto;
+  margin-bottom: 18px;
+  align-items: stretch;
+}
+.board-lane {
+  background: #e9eef5;
+  border-radius: 15px;
+  padding: 12px;
+  flex: 1 0 230px;
+  max-height: 400px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.board-card {
+  width: 100%;
+  display: grid;
+  text-align: start;
+  justify-content: stretch;
+  margin-top: 9px;
+  gap: 5px;
+  border: 1px solid var(--line);
+  padding: 13px;
+  cursor: grab;
+  overflow-wrap: anywhere;
+}
+.board-card[aria-pressed="true"] {
+  background: #e8f8f2;
+  border-color: var(--primary);
+}
+.board-card small {
+  font-weight: 400;
+}
+.board-card .line {
+  gap: 4px;
+}
+.board section {
+  overflow-wrap: anywhere;
+}
+.board summary svg {
+  vertical-align: middle;
+}
