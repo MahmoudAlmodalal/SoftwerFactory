@@ -5,6 +5,7 @@ from copy import deepcopy
 from pathlib import PurePosixPath
 
 import studio_elements
+import studio_memory
 import studio_permissions
 import studio_profiles
 import subscription
@@ -157,6 +158,8 @@ def preview(root, home, doc):
             studio_permissions.validate(node.get(scope, {}))
         if node["kind"] == "agent":
             node["alternatives"] = _alternatives(config, node)
+            node = studio_memory.apply(config.get("memory", {}), node)
+            graph["nodes"][index] = node
             check(
                 type(node["tokens"]) is int and node["tokens"] >= 0,
                 "Invalid agent budget",

@@ -18,9 +18,17 @@ SECTIONS = {"questions", "rules", "routing", "preferred", "signals"}
 # Project-local configuration is versioned with answers, never implicitly
 # exported to a personal interview template or used as an execution grant.
 PROJECT_FIELDS = {
-    "workflow": dict, "permissions": dict, "agents": dict, "elements": dict,
-    "board": dict, "github": dict, "checks": list, "prompts": dict,
-    "teams": dict, "agentOverrides": dict,
+    "memory": dict,
+    "workflow": dict,
+    "permissions": dict,
+    "agents": dict,
+    "elements": dict,
+    "board": dict,
+    "github": dict,
+    "checks": list,
+    "prompts": dict,
+    "teams": dict,
+    "agentOverrides": dict,
 }
 
 
@@ -47,6 +55,22 @@ def settings(studio):
     for key, expected in PROJECT_FIELDS.items():
         if key in studio:
             check(isinstance(studio[key], expected), "Invalid Studio field " + key)
+    if "permissions" in studio:
+        import studio_permissions
+
+        studio_permissions.validate(studio["permissions"])
+    if "memory" in studio:
+        import studio_memory
+
+        studio_memory.validate(studio["memory"])
+    if "checks" in studio:
+        import studio_quality
+
+        studio_quality.validate(studio["checks"])
+    if "board" in studio:
+        import studio_board
+
+        studio_board.validate(studio["board"])
     base = studio.get("template", {})
     if base:
         keys(base, {"name", "version", "settings"})

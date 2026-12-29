@@ -1,7 +1,7 @@
 """Studio workflow coordinator. Run state belongs to the operator's project vault."""
 
-import json
 import fcntl
+import json
 import re
 import secrets
 import threading
@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import agentc
 import host_cli
 import runtime
-import subscription
 import studio_permissions
+import subscription
 import workflow
 from customize import check
 from design_gate import fingerprint
@@ -22,7 +22,10 @@ from policy import Policy
 
 def _store(root, home):
     store = home / ".config/agentc/coordinator"
-    check(store.resolve() == store and not store.is_relative_to(root), "Use private storage")
+    check(
+        store.resolve() == store and not store.is_relative_to(root),
+        "Use private storage",
+    )
     for path in (home / ".config", store.parent):
         path.mkdir(mode=0o700, exist_ok=True)
     return store
@@ -37,7 +40,10 @@ def proposal(vault, plan, task, revision, sha256):
     folder = vault / ("runtime-" + plan)
     state, patch = folder / "state.json", folder / (task + "-1.patch")
     check(
-        all(p.resolve() == p and p.is_file() and p.stat().st_nlink == 1 for p in (state, patch)),
+        all(
+            p.resolve() == p and p.is_file() and p.stat().st_nlink == 1
+            for p in (state, patch)
+        ),
         "Missing or linked proposal",
     )
     receipt = json.loads(state.read_text())
@@ -49,22 +55,27 @@ def proposal(vault, plan, task, revision, sha256):
         and record["sha256"] == sha256 == runtime.digest(raw),
         "Stale patch",
     )
-    return dict(
-        head=receipt["head"],
-        revision=revision,
-        sha256=sha256,
-        patch=raw[:65536].decode("utf8", "replace"),
-        truncated=len(raw) > 65536,
-    )
+    return {
+        "head": receipt["head"],
+        "revision": revision,
+        "sha256": sha256,
+        "patch": raw[:65536].decode("utf8", "replace"),
+        "truncated": len(raw) > 65536,
+    }
 
 
 def _route(node, attempt):
-    if node["kind"] != "agent" or attempt == 1 or attempt - 1 > len(node.get("alternatives", [])):
+    if (
+        node["kind"] != "agent"
+        or attempt == 1
+        or attempt - 1 > len(node.get("alternatives", []))
+    ):
         return node
     route = node["alternatives"][attempt - 2]
     return dict(
         node,
         host=route["host"],
+        prompt=route.get("prompt", node.get("prompt", "")),
         model=route.get("model"),
         agent=route.get("agent"),
         agentPermissions=route.get("agentPermissions", {}),
@@ -80,7 +91,7 @@ def execute(root, home, node, context):
         status = {"passed": "success", "failed": "failure", "unavailable": "unknown"}[
             report["status"]
         ]
-        return dict(status=status, used=0, output=report)
+        return {"status": status, "used": 0, "output": report}
     if node["kind"] == "github":
         import studio_github
 
@@ -96,20 +107,20 @@ def execute(root, home, node, context):
     binding = fingerprint(
         [context["run"], context.get("revision"), context["attempt"], node, objective]
     )
-    scope = dict(
-        manifest=f"studio-{key}.json",
-        plan="studio-" + binding[:32],
-        task=key,
-        objective=objective,
-        paths=node["paths"],
-        host=node["host"],
-        actor="studio",
-        contextRevision=context.get("revision"),
-        skills=node.get("skills", []),
-        head=context.get("head"),
-        model=node.get("model") or None,
-        tokens=node["tokens"],
-    )
+    scope = {
+        "manifest": f"studio-{key}.json",
+        "plan": "studio-" + binding[:32],
+        "task": key,
+        "objective": objective,
+        "paths": node["paths"],
+        "host": node["host"],
+        "actor": "studio",
+        "contextRevision": context.get("revision"),
+        "skills": node.get("skills", []),
+        "head": context.get("head"),
+        "model": node.get("model") or None,
+        "tokens": node["tokens"],
+    }
     manifest = Policy(store, root).vault / scope["manifest"]
     try:
         plan = host_cli._private_json(manifest)
@@ -132,7 +143,11 @@ def execute(root, home, node, context):
         head, revision = runtime.revision_for(root, plan)
         check(scope["head"] == head, "Checkout has changed")
         args = SimpleNamespace(
-            project=root, store=store, manifest=manifest, actor=scope["actor"], action="run"
+            project=root,
+            store=store,
+            manifest=manifest,
+            actor=scope["actor"],
+            action="run",
         )
         broker = host_cli._approved(args)
         check(
@@ -140,7 +155,11 @@ def execute(root, home, node, context):
             "Guarded broker required",
         )
     except (KeyError, TypeError, ValueError, OSError):
-        return dict(status="pending", output=dict(scope, reason="host approval required"), used=0)
+        return {
+            "status": "pending",
+            "output": dict(scope, reason="host approval required"),
+            "used": 0,
+        }
     report = host_cli._dispatch(args, broker)
     row = report.get("tasks", {}).get(key, {})
     status = row.get("state", report["state"])
@@ -152,24 +171,37 @@ def execute(root, home, node, context):
         "pending": "pending",
     }.get(status, "failure")
     if status in ("passed", "review"):
-        scope.update(proposal(manifest.parent, scope["plan"], key, broker.revision, row["sha256"]))
+        scope.update(
+            proposal(
+                manifest.parent, scope["plan"], key, broker.revision, row["sha256"]
+            )
+        )
         if status == "passed":
             check(
-                broker.review_verdict(key, row["sha256"]) == "passed", "Missing independent review"
+                broker.review_verdict(key, row["sha256"]) == "passed",
+                "Missing independent review",
             )
     elif status == "blocked" and row.get("used"):
         outcome = "failure"
-    return dict(status=outcome, output=dict(scope, reason=status), used=row.get("used", 0))
+    return {
+        "status": outcome,
+        "output": dict(scope, reason=status),
+        "used": row.get("used", 0),
+    }
 
 
 def _event(run, kind, node="", detail=""):
-    run["events"].append(dict(time=time.time(), type=kind, node=node, detail=detail))
+    run["events"].append(
+        {"time": time.time(), "type": kind, "node": node, "detail": detail}
+    )
     run["revision"] = fingerprint([run["id"], len(run["events"])])
 
 
 def _message(run, data):
     text, targets = data["text"], data["targets"]
-    check(isinstance(text, str) and text.strip() and len(text) <= 4096, "Invalid message")
+    check(
+        isinstance(text, str) and text.strip() and len(text) <= 4096, "Invalid message"
+    )
     agents = {
         n.get("agent") or n["id"]
         for n in run["graph"]["nodes"]
@@ -182,20 +214,20 @@ def _message(run, data):
     mentions = re.findall(r"(?<!\w)@([\w-]+)", text)
     check(set(mentions) <= set(targets), "Select every mentioned recipient")
     run["messages"].append(
-        dict(
-            time=time.time(),
-            text=text,
-            targets=targets,
-            mentions=mentions,
-            simulation=run["simulation"],
-        )
+        {
+            "time": time.time(),
+            "text": text,
+            "targets": targets,
+            "mentions": mentions,
+            "simulation": run["simulation"],
+        }
     )
     _event(run, "message")
 
 
 def _snapshot(root, home, token):
-    from studio_api import Workspace
     import studio_simulation
+    from studio_api import Workspace
 
     with agentc.project_lock(root):
         state = Workspace(root, home).state()
@@ -209,14 +241,17 @@ def _snapshot(root, home, token):
             type(graph["parallel"]) is int and 1 <= graph["parallel"] <= 8,
             "Expected parallelism from 1 to 8",
         )
-        return dict(
-            graph=graph,
-            simulation=token,
-            budget=preview["budget"],
-            _studio=doc["studio"],
-            authorized=False,
-            states={node["id"]: dict(status="pending", attempt=0) for node in graph["nodes"]},
-        )
+        return {
+            "graph": graph,
+            "simulation": token,
+            "budget": preview["budget"],
+            "_studio": doc["studio"],
+            "authorized": False,
+            "states": {
+                node["id"]: {"status": "pending", "attempt": 0}
+                for node in graph["nodes"]
+            },
+        }
 
 
 def _job(root, home, run, node, inputs):
@@ -243,20 +278,23 @@ def _job(root, home, run, node, inputs):
         row.update(status="waiting", reason="budget")
         _event(run, "budget", key)
         return None
-    scopes = dict(
-        project=studio.get("permissions"),
-        agent=node.get("agentPermissions"),
-        stage=node.get("permissions"),
-        element=node.get("elementPermissions"),
-    )
+    scopes = {
+        "project": studio.get("permissions"),
+        "agent": node.get("agentPermissions"),
+        "stage": node.get("permissions"),
+        "element": node.get("elementPermissions"),
+    }
     messages = [
         m["text"]
         for m in run["messages"]
-        if (node.get("agent") or key) in m["targets"] and m["simulation"] == run["simulation"]
+        if (node.get("agent") or key) in m["targets"]
+        and m["simulation"] == run["simulation"]
     ]
     if row.get("review"):
         messages = row["instructions"]
-    revision = fingerprint([run["simulation"], run.get("recheck"), node, inputs, messages])
+    revision = fingerprint(
+        [run["simulation"], run.get("recheck"), node, inputs, messages]
+    )
     context = dict(
         run=run["id"],
         revision=revision,
@@ -293,14 +331,18 @@ def _job(root, home, run, node, inputs):
             **scopes,
         )
         if not consent["allowed"]:
-            row.update(status="waiting", approval=consent["id"], reason=consent["reason"])
+            row.update(
+                status="waiting", approval=consent["id"], reason=consent["reason"]
+            )
             _event(run, consent["reason"], key)
             return None
     run["reserved"] += cap - row.get("reserved", 0)
     row.update(status="running", attempt=attempt, reserved=cap)
     if node["kind"] == "agent":
         row["instructions"] = messages
-        row.update(host=node["host"], model=node.get("model"), agent=node.get("agent") or key)
+        row.update(
+            host=node["host"], model=node.get("model"), agent=node.get("agent") or key
+        )
     _event(run, "running", key)
     return node, context
 
@@ -315,7 +357,9 @@ def _advance(root, home, run):
     if "_interrupted" in run:
         run["status"] = run.pop("_interrupted")
         return
-    if any(row.get("reconciled") and row["status"] == "failure" for row in states.values()):
+    if any(
+        row.get("reconciled") and row["status"] == "failure" for row in states.values()
+    ):
         run["status"] = "failure"
         _event(run, "failure")
         return
@@ -331,7 +375,9 @@ def _advance(root, home, run):
             project=run["_studio"].get("permissions"),
         )
         if not consent["allowed"]:
-            run.update(approval=consent["id"], status="waiting", reason=consent["reason"])
+            run.update(
+                approval=consent["id"], status="waiting", reason=consent["reason"]
+            )
             _event(run, consent["reason"])
             return
         run.pop("approval", None)
@@ -351,17 +397,24 @@ def _advance(root, home, run):
         plan = workflow.advance(graph, states, facts)
         if plan["reset"]:
             if any(
-                nodes[k]["kind"] in ("github", "api", "cli", "mcp") or states[k].get("reconciled")
+                nodes[k]["kind"] in ("github", "api", "cli", "mcp")
+                or states[k].get("reconciled")
                 for k in plan["reset"]
             ):
                 run["status"] = "failure"
-                _event(run, "failure", detail="External operations require a new reviewed run")
+                _event(
+                    run,
+                    "failure",
+                    detail="External operations require a new reviewed run",
+                )
                 return
             for key in plan["reset"]:
                 row = states[key]
-                states[key] = dict(
-                    status="pending", attempt=row["attempt"], used=row.get("used", 0)
-                )
+                states[key] = {
+                    "status": "pending",
+                    "attempt": row["attempt"],
+                    "used": row.get("used", 0),
+                }
                 _event(run, "repair", key)
             continue
         if plan["failed"] and graph["failure"] == "stop":
@@ -376,7 +429,11 @@ def _advance(root, home, run):
             node, row = nodes[key], states[key]
             if node["kind"] in ("approval", "review", "condition"):
                 if node["kind"] == "condition":
-                    status = "success" if workflow.evaluate(node["when"], facts) else "failure"
+                    status = (
+                        "success"
+                        if workflow.evaluate(node["when"], facts)
+                        else "failure"
+                    )
                 else:
                     status = "waiting"
                     row["gate"] = True
@@ -386,7 +443,9 @@ def _advance(root, home, run):
                 inputs = {
                     e["source"]: outputs[e["source"]]
                     for e in graph["edges"]
-                    if e["target"] == key and e["source"] in outputs and not e.get("repair")
+                    if e["target"] == key
+                    and e["source"] in outputs
+                    and not e.get("repair")
                 }
                 job = _job(root, home, run, node, inputs)
                 if job:
@@ -417,7 +476,7 @@ def _settle(run, node, future):
         check(type(used) is int and 0 <= used <= row["reserved"], "Invalid usage")
         json.dumps(result["output"], allow_nan=False, ensure_ascii=False).encode()
         row.update(status=status, output=result["output"])
-    except Exception:
+    except Exception:  # noqa: BLE001 - any worker exception leaves its reservation unresolved
         status = row["status"] = "unknown"
     if status == "pending":
         row.update(status="waiting", attempt=row["attempt"] - 1)
@@ -450,7 +509,8 @@ def _worker(root, home, path, jobs, lease):
     with lease, ThreadPoolExecutor(max_workers=8) as pool:
         while jobs:
             pending = {
-                pool.submit(execute, root, home, node, context): node for node, context in jobs
+                pool.submit(execute, root, home, node, context): node
+                for node, context in jobs
             }
             for future in as_completed(pending):
                 node = pending.pop(future)
@@ -543,7 +603,9 @@ def _change(root, home, run, data, preview):
             [
                 node,
                 incoming,
-                graph["facts"] if config == "facts" else snapshot["_studio"].get(config),
+                graph["facts"]
+                if config == "facts"
+                else snapshot["_studio"].get(config),
             ]
         )
 
@@ -574,7 +636,7 @@ def _change(root, home, run, data, preview):
             else:
                 updated["states"][key] = row
     if preview:
-        return dict(affected=affected, blocked=blocked)
+        return {"affected": affected, "blocked": blocked}
     check(
         not blocked and data.get("recheck", []) == affected,
         "Confirm all affected steps without replaying external actions",
@@ -606,7 +668,8 @@ def request(root, home, action, data):
                 check(
                     last["status"] in ("success", "failure", "stopped")
                     and all(
-                        r["status"] not in ("running", "unknown") for r in last["states"].values()
+                        r["status"] not in ("running", "unknown")
+                        for r in last["states"].values()
                     ),
                     "Finish or stop the current workflow first",
                 )
@@ -639,13 +702,16 @@ def request(root, home, action, data):
                 agentc.put(path, agentc.dump(run))
                 return _public(run)
             if action == "run.message":
-                check(run["status"] in ("running", "waiting", "paused"), "Run is closed")
+                check(
+                    run["status"] in ("running", "waiting", "paused"), "Run is closed"
+                )
                 _message(run, data)
                 agentc.put(path, agentc.dump(run))
                 return _public(run)
             if action in ("run.pause", "run.stop"):
                 check(
-                    run["status"] in ("running", "waiting", "paused"), "Run cannot be interrupted"
+                    run["status"] in ("running", "waiting", "paused"),
+                    "Run cannot be interrupted",
                 )
                 run["status"] = "paused" if action == "run.pause" else "stopped"
                 _event(run, run["status"])
@@ -657,7 +723,9 @@ def request(root, home, action, data):
             elif action == "run.resume":
                 check(
                     run["status"] in ("waiting", "paused")
-                    and not any(r["status"] == "running" for r in run["states"].values()),
+                    and not any(
+                        r["status"] == "running" for r in run["states"].values()
+                    ),
                     "Run is not waiting",
                 )
                 for row in run["states"].values():

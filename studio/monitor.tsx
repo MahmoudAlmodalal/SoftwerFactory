@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, Doc, Field, fmt, Lang, useStudio } from "./shared";
 import { Simulation } from "./simulation";
+import { Memory } from "./memory";
 import { Handoff } from "./handoff";
 import "./monitor.css";
 
@@ -613,6 +614,7 @@ export function Monitor() {
   return (
     <fieldset disabled={busy}>
       <Simulation run={latest} onUpdate={update} />
+      <Memory key={run.id} run={run} />
       <div className="monitor">
         {offline && (
           <p className="err" role="alert">

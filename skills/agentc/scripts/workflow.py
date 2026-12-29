@@ -31,7 +31,7 @@ COMPARISONS = {
 def evaluate(when, facts):
     """Resolve dotted keys in JSON objects. Missing or incompatible inputs fail closed."""
     if not isinstance(when, dict) or not isinstance(when.get("field"), str):
-        raise ValueError("Expected a condition field")
+        raise ValueError("Expected a condition field")  # noqa: TRY004 - invalid workflow document
     path = when["field"].split(".")
     op = when.get("op", "eq")
     if not all(path) or op not in (*COMPARISONS, "contains", "exists"):
@@ -95,7 +95,7 @@ def _compile(graph, depth):
     ):
         raise ValueError("Expected nonempty workflow nodes")
     if not isinstance(graph.get("edges", []), list):
-        raise ValueError("Expected an edge list")
+        raise ValueError("Expected an edge list")  # noqa: TRY004 - invalid workflow document
     nodes = {}
     for node in graph["nodes"]:
         name = _validate_node(node)
@@ -107,7 +107,7 @@ def _compile(graph, depth):
     seen = set()
     for edge in graph.get("edges", []):
         if not isinstance(edge, dict):
-            raise ValueError("Expected an edge object")
+            raise ValueError("Expected an edge object")  # noqa: TRY004 - invalid workflow document
         source, target = edge.get("source"), edge.get("target")
         if not all(isinstance(key, str) and key in nodes for key in (source, target)):
             raise ValueError("Edge refers to an unknown node")
