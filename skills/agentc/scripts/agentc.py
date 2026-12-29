@@ -250,6 +250,9 @@ def generate(folder, plan, previous=None):
 
 def main():
     command = sys.argv[1:2]
+    if command == ["demo"]:
+        import pilot_delivery
+        sys.exit(pilot_delivery.main(sys.argv[2:]))
     if command == ["guard"]:
         import guard_check
         sys.exit(guard_check.main(sys.argv[2:]))

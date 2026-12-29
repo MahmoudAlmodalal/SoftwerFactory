@@ -1,4 +1,5 @@
 """Single-student synthetic exam on an ephemeral loopback port. Never use real data."""
+import argparse
 import json
 import sqlite3
 import time
@@ -29,6 +30,13 @@ class Exam:
                 raise ValueError("Attempt already submitted")
             return {"receipt": 1, "status": status}
 
+    def status(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            deadline, = db.execute("SELECT deadline FROM exam WHERE id=1").fetchone()
+            row = db.execute("SELECT outcome FROM submission WHERE attempt=1").fetchone()
+        return {"deadline": deadline, "closed": self.clock() >= deadline,
+                "outcome": row[0] if row else None}
+
 
 class Handler(BaseHTTPRequestHandler):
     def respond(self, body, mime):
@@ -40,6 +48,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/status":
+            return self.respond(json.dumps(self.server.exam.status()).encode(), "application/json")
         routes = {"/": ("exam.html", "text/html"), "/sw.js": ("sw.js", "text/javascript")}
         if self.path not in routes:
             return self.send_error(404)
@@ -64,8 +74,21 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(exam):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+def serve(exam, port=0):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.exam = exam
     server.origin = "http://127.0.0.1:" + str(server.server_port)
     return server
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--minutes", type=int, default=60)
+    args = parser.parse_args()
+    if args.minutes < 1:
+        parser.error("Expected a positive exam duration")
+    with serve(Exam(args.db, time.time() + args.minutes * 60), args.port) as server:
+        print(server.origin, flush=True)
+        server.serve_forever()

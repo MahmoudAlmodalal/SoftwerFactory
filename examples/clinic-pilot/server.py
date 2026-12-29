@@ -38,6 +38,21 @@ def change(db, owner, route, data):
             (data["slot"], owner),
         )
         return 200 if added.rowcount else 409
+    if route == "/api/reschedule":
+        number, slot = data.get("id"), data.get("slot")
+        if (set(data) != {"id", "slot"} or type(number) is not int
+                or not 0 < number < 2**63 or slot not in SLOTS):
+            return 400
+        previous = db.execute("SELECT slot FROM bookings WHERE id=? AND owner=?",
+                              (number, owner)).fetchone()
+        if previous is None:
+            return 403
+        if previous[0] == slot:
+            return 200
+        # The unique slot constraint keeps the original reservation intact on conflict.
+        moved = db.execute("UPDATE OR IGNORE bookings SET slot=?, reminded=0 WHERE id=? AND owner=?",
+                           (slot, number, owner))
+        return 200 if moved.rowcount else 409
     if route == "/api/cancel":
         number = data.get("id")
         if set(data) != {"id"} or type(number) is not int or not 0 < number < 2**63:
@@ -78,7 +93,7 @@ class ClinicHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlsplit(self.path).path
-        if route not in ("/api/book", "/api/cancel", "/api/retry"):
+        if route not in ("/api/book", "/api/cancel", "/api/retry", "/api/reschedule"):
             return self.reply(404, {"error": "not_found"})
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {"error": "expected_json"})

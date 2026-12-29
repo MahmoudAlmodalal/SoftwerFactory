@@ -8,6 +8,11 @@ AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests -p test_pilots.py
 
 ## امتحان العلوم
 
+شغّل `python3 -B exam.py --db demo.sqlite3 --port 8766 --minutes 60`
+ثم افتح http://127.0.0.1:8766. تُحدّد المهلة عند إنشاء القاعدة فقط.
+قبل فصل الشبكة افتح النموذج مرة واحدة واترك المتصفح يثبت عامل الخدمة.
+للمحاولة الجديدة استخدم قاعدة جديدة وملف متصفح نظيفاً.
+
 يتعامل النموذج مع طالب واحد وسؤال واحد ومحاولة واحدة في قاعدة اختبار مستقلة. يفترض أن ساعة الخادم هي المرجع، وأن الإجابة الواردة عند الإغلاق أو بعده تُحفظ للمراجعة دون قبول تلقائي. هذا قرار تجريبي يحتاج اعتماد المالك. يخزّن المتصفح المسودة محلياً ويثبّت نص الطلب عند التسليم. تحفظ قاعدة البيانات أول إجابة فقط وتعيد الإيصال نفسه للطلب المكرر المطابق. يرفض الخادم تعارض المحتوى.
 
 يشغّل الاختبار خادماً مؤقتاً على الجهاز نفسه ويجرّب الانقطاع وإعادة التحميل وإعادة الاتصال بعد الإغلاق باستخدام Chromium لسطح المكتب ثم مع محاكاة شاشة جوال ولمس. لا يغطي تطبيقاً أصلياً أو جهازاً حقيقياً. لا تستخدم بيانات شخصية أو جهازاً مشتركاً. يُحذف سياق المتصفح وقاعدة الاختبار بعد التشغيل.
@@ -16,4 +21,4 @@ AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests -p test_pilots.py
 
 يحتوي المستودع المؤقت على واجهة قراءة وسجل سابق. يتحقق الاختبار من بقاء الملفات دون تعديل أثناء التحليل، ثم يضيف قيد وقت فريداً وجدول تذكيرات ويرفض الوقت غير القياسي. تفشل الترقية عند تعارض البيانات القديمة كي يقرر مالكها طريقة التسوية. يختبر طلبين متزامنين، وتراجع الكود مع حفظ الحجوزات، واستعادة النسخة السابقة في قاعدة منفصلة. تمثل الأوقات يوماً تجريبياً واحداً في موقع واحد. تتطلب التواريخ والمناطق الزمنية والفروع تصميم نطاق إضافياً.
 
-These are local acceptance fixtures. They exercise data integrity and browser behavior without authorizing a deployment. The release rehearsal for static sites is separate. Server and native mobile deployment, real host sessions and a reviewed hotfix still need their own evidence.
+These are local acceptance fixtures. The loopback Python server and SQLite backup workflow are separate from the static release target. No production or native mobile deployment is implied.
