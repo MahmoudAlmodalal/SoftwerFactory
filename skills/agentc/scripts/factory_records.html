@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>إدارة السجلات</title>
+    <style>
+      :root {
+        font:
+          16px/1.65 system-ui,
+          sans-serif;
+        --ink: #163343;
+        --muted: #546c77;
+        --teal: #08675c;
+        --mint: #def5ea;
+        --stroke: #d8e3e5;
+        --warn: #a13235;
+        background: #f3f7f6;
+        color: var(--ink);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        min-height: 100vh;
+        overflow-wrap: anywhere;
+      }
+      h1 {
+        font-size: clamp(21px, 2vw, 29px);
+        line-height: 1.45;
+      }
+      h2 {
+        font-size: 20px;
+      }
+      p,
+      small {
+        color: var(--muted);
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--stroke);
+        padding: 9px 15px;
+        border-radius: 11px;
+        background: white;
+        min-width: 0;
+        max-width: 100%;
+      }
+      button {
+        font-weight: 600;
+        cursor: pointer;
+        line-height: 1.5;
+        transition: background 0.15s;
+      }
+      button:hover {
+        background: #edf3f4;
+      }
+      button:disabled {
+        cursor: progress;
+        opacity: 0.6;
+      }
+      :focus-visible {
+        outline: 3px solid #d79223;
+        outline-offset: 3px;
+      }
+      input,
+      select {
+        width: 100%;
+        text-align: start;
+      }
+      button.primary {
+        background: var(--teal);
+        color: white;
+        border-color: var(--teal);
+      }
+      button.primary:hover {
+        background: #045047;
+      }
+      button.delete {
+        background: var(--warn);
+        color: white;
+        border-color: var(--warn);
+      }
+      .stack {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+      }
+      .line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+      .line.between {
+        justify-content: space-between;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        font-weight: 600;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      label :is(input, select) {
+        font-weight: 400;
+      }
+      svg {
+        width: 24px;
+        height: 24px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        background: var(--teal);
+        color: white;
+        width: 48px;
+        height: 48px;
+        flex: none;
+      }
+      .surface,
+      dialog {
+        border-radius: 19px;
+        background: white;
+        border: 1px solid var(--stroke);
+        box-shadow: 0 3px 6px #112d3c04;
+      }
+      .error,
+      .notice {
+        padding: 10px 15px;
+        border-radius: 10px;
+        font-size: 0.92rem;
+        background: #fff1ed;
+        color: var(--warn);
+      }
+      .notice {
+        background: var(--mint);
+        color: var(--teal);
+      }
+      .error:empty,
+      .notice:empty {
+        display: none;
+      }
+      #signin {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        background:
+          radial-gradient(ellipse at top right, #d9f1e7, transparent 58%),
+          #edf3f4;
+      }
+      .welcome {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.17fr);
+        width: min(100%, 880px);
+        overflow: hidden;
+        box-shadow: 0 16px 65px #12333114;
+      }
+      .cover {
+        color: white;
+        position: relative;
+        overflow: hidden;
+        isolation: isolate;
+        background: linear-gradient(144deg, #0e5b59, #112f42);
+        padding: clamp(24px, 4vw, 52px);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 36px;
+      }
+      .cover:before {
+        content: "";
+        position: absolute;
+        width: 280px;
+        height: 280px;
+        border-radius: 50%;
+        box-shadow:
+          0 0 0 1px #fff2,
+          0 0 0 50px #ffffff08,
+          0 0 0 51px #fff1,
+          0 0 0 100px #ffffff06;
+        bottom: -170px;
+        left: -125px;
+        z-index: -1;
+      }
+      .cover .mark {
+        background: #c6f1d8;
+        color: #124e47;
+      }
+      .cover h1 {
+        font-size: clamp(25px, 3vw, 34px);
+        margin-bottom: 12px;
+      }
+      .cover p {
+        color: #d4eae8;
+      }
+      .cover small {
+        color: #f9d985;
+      }
+      #login {
+        padding: clamp(24px, 4vw, 52px);
+      }
+      #login h2 {
+        font-size: 23px;
+      }
+      #login p {
+        font-size: 0.94rem;
+      }
+      #app {
+        width: min(1280px, 94%);
+        margin: 0 auto;
+        padding: 28px 0 56px;
+        gap: 24px;
+      }
+      .brand {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex: 1 1 320px;
+      }
+      #role,
+      .badge {
+        padding: 4px 12px;
+        background: var(--mint);
+        color: var(--teal);
+        border-radius: 18px;
+        font-size: 0.87rem;
+        font-weight: 600;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        gap: 22px;
+        align-items: start;
+      }
+      nav {
+        padding: 12px;
+        display: grid;
+        gap: 4px;
+      }
+      nav h2 {
+        font-size: 0.85rem;
+        color: var(--muted);
+        padding: 10px 14px;
+      }
+      nav button {
+        border: none;
+        background: none;
+        text-align: start;
+        padding: 12px 15px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      nav button:before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border: 2px solid var(--stroke);
+        border-radius: 4px;
+        flex: none;
+      }
+      nav button[aria-current="page"] {
+        background: var(--mint);
+        color: var(--teal);
+      }
+      nav button[aria-current="page"]:before {
+        background: var(--teal);
+        border-color: var(--teal);
+      }
+      #reports-link {
+        margin-top: 8px;
+        border-top: 1px solid var(--stroke);
+      }
+      #reports-link:before {
+        display: none;
+      }
+      #reports-link svg {
+        width: 19px;
+        height: 19px;
+      }
+      .workspace {
+        padding: clamp(15px, 2vw, 24px);
+        min-width: 0;
+      }
+      .workspace h2 {
+        font-size: 23px;
+      }
+      #searchbox {
+        position: relative;
+        width: min(100%, 380px);
+      }
+      #searchbox input {
+        padding-inline-start: 42px;
+        background: #f6f9fa;
+      }
+      #searchbox svg {
+        width: 19px;
+        position: absolute;
+        inset-inline-start: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--muted);
+      }
+      #records {
+        overflow: auto;
+        max-height: 68vh;
+        border: 1px solid var(--stroke);
+        border-radius: 12px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        text-align: start;
+        font-size: 0.95rem;
+      }
+      td,
+      th {
+        text-align: start;
+        padding: 12px 16px;
+        max-width: 26rem;
+        min-width: 7rem;
+        vertical-align: middle;
+      }
+      th {
+        background: #f1f6f7;
+        position: sticky;
+        top: 0;
+        color: #425965;
+        z-index: 1;
+        font-size: 0.9rem;
+      }
+      tr + tr {
+        border-top: 1px solid var(--stroke);
+      }
+      tbody tr:hover {
+        background: #fafcfb;
+      }
+      td:first-child {
+        font-weight: 600;
+      }
+      td.controls {
+        width: 1%;
+        min-width: 148px;
+        white-space: nowrap;
+      }
+      td button {
+        padding: 6px 10px;
+        font-size: 0.9rem;
+        color: var(--teal);
+      }
+      td button + button {
+        border-color: transparent;
+        color: var(--warn);
+        margin-inline-start: 4px;
+      }
+      #empty {
+        text-align: center;
+        padding: 38px 14px;
+        background: #f8fbfb;
+        border: 1px dashed #c6d7d8;
+        border-radius: 14px;
+      }
+      #empty svg {
+        width: 36px;
+        height: 36px;
+        margin-bottom: 6px;
+        color: var(--teal);
+      }
+      #summaries {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+        gap: 12px;
+      }
+      #summaries button {
+        text-align: start;
+        padding: 18px;
+      }
+      #summaries b {
+        display: block;
+        color: var(--teal);
+        font-size: 32px;
+      }
+      #summaries small {
+        display: block;
+        font-weight: 400;
+      }
+      details {
+        padding: 16px;
+        background: #fdf5dd;
+        border-radius: 12px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      dialog {
+        padding: 0;
+        width: min(480px, 92vw);
+        color: inherit;
+        box-shadow: 0 24px 80px #09232f30;
+      }
+      dialog::backdrop {
+        background: #10293480;
+      }
+      #editor {
+        padding: 24px;
+      }
+      #editor h2 {
+        font-size: 22px;
+      }
+      #editor small {
+        font-weight: 400;
+      }
+      #actions {
+        justify-content: end;
+      }
+      @media (max-width: 760px) {
+        #signin {
+          padding: 14px;
+        }
+        .welcome,
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .cover {
+          gap: 12px;
+        }
+        .cover > small {
+          display: none;
+        }
+        .cover h1 {
+          font-size: 23px;
+          margin-bottom: 4px;
+        }
+        .cover p {
+          font-size: 0.9rem;
+        }
+        #app {
+          padding-top: 16px;
+          gap: 14px;
+        }
+        .layout {
+          gap: 14px;
+        }
+        nav {
+          display: flex;
+          flex-wrap: wrap;
+          padding: 8px;
+        }
+        nav h2 {
+          display: none;
+        }
+        nav button {
+          padding: 8px 10px;
+          font-size: 0.92rem;
+          gap: 6px;
+        }
+        nav button:before {
+          display: none;
+        }
+        #reports-link {
+          margin-top: 0;
+          border: none;
+        }
+        #records {
+          border: 0;
+          max-height: none;
+          overflow: visible;
+        }
+        table,
+        tbody,
+        td,
+        tr {
+          display: block;
+          width: auto;
+        }
+        thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          clip-path: inset(100%);
+          overflow: hidden;
+        }
+        tbody {
+          display: grid;
+          gap: 12px;
+        }
+        tr {
+          padding: 8px 14px;
+          border: 1px solid var(--stroke);
+          border-radius: 12px;
+        }
+        td {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+          padding: 6px 0;
+          gap: 10px;
+          min-width: 0;
+          max-width: none;
+        }
+        td:before {
+          content: attr(data-label);
+          color: var(--muted);
+          font-weight: 400;
+        }
+        td.controls {
+          display: flex;
+          justify-content: end;
+          width: auto;
+          gap: 6px;
+          border-top: 1px solid var(--stroke);
+          margin-top: 4px;
+          padding-top: 10px;
+        }
+        td.controls:before {
+          display: none;
+        }
+        #editor {
+          padding: 18px;
+        }
+      }
+    </style>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div id="signin">
+      <div class="surface welcome">
+        <div class="cover">
+          <div class="line">
+            <span class="mark"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M2 7 12 2 22 7 12 12Z M2 12 12 17 22 12 M2 17 12 22 22 17"
+                /></svg></span
+            ><b>AgentC</b>
+          </div>
+          <div>
+            <h1>إدارة السجلات</h1>
+            <p>ابحث في البيانات، وتابع التغييرات وراجع الأعداد من مكان واحد.</p>
+          </div>
+          <small>نسخة محلية على هذا الجهاز</small>
+        </div>
+        <form id="login" class="stack">
+          <div>
+            <h2>تسجيل الدخول</h2>
+            <p>أدخل رمز الدور الذي حصلت عليه عند تشغيل الخادم.</p>
+          </div>
+          <label
+            >رمز الدخول<input
+              id="token"
+              type="password"
+              dir="ltr"
+              required
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+          <div class="error" id="login-error" role="alert"></div>
+          <button type="submit" class="primary">دخول</button>
+          <small>للتجربة ببيانات غير حساسة فقط. احتفظ بالرمز لنفسك.</small>
+        </form>
+      </div>
+    </div>
+    <main id="app" class="stack" hidden>
+      <header class="line between">
+        <div class="brand">
+          <span class="mark"
+            ><svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M2 7 12 2 22 7 12 12Z M2 12 12 17 22 12 M2 17 12 22 22 17"
+              /></svg
+          ></span>
+          <h1 id="title"></h1>
+        </div>
+        <div class="line">
+          <span id="role"></span
+          ><button type="button" id="logout">تسجيل الخروج</button>
+        </div>
+      </header>
+      <div class="layout">
+        <nav class="surface" aria-label="الأقسام">
+          <h2>الأقسام</h2>
+          <div id="sections" style="display: contents"></div>
+          <button type="button" id="reports-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 3v18h18M8 16V9M13 16V5M18 16v-4" /></svg
+            >التقارير
+          </button>
+        </nav>
+        <div class="stack">
+          <details id="pending" hidden>
+            <summary>متطلبات تحتاج إلى استكمال</summary>
+            <ul></ul>
+          </details>
+          <div class="error" id="error" role="alert"></div>
+          <div class="notice" id="notice" role="status"></div>
+          <section class="workspace surface stack" aria-labelledby="heading">
+            <div class="line between">
+              <div class="line">
+                <h2 id="heading"></h2>
+                <span id="count" class="badge"></span>
+              </div>
+              <button type="button" class="primary" id="create">
+                إضافة سجل
+              </button>
+            </div>
+            <div class="line between">
+              <div id="searchbox">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="10" cy="10" r="7" />
+                  <path d="m15 15 6 6" />
+                </svg>
+                <input
+                  id="search"
+                  type="search"
+                  placeholder="ابحث في السجلات"
+                  aria-label="البحث في السجلات"
+                  maxlength="180"
+                />
+              </div>
+              <button id="refresh" type="button">تحديث البيانات</button>
+            </div>
+            <div id="records" hidden>
+              <table>
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div id="empty" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="3" width="16" height="18" rx="3" />
+                <path d="M8 9h8M8 14h5" />
+              </svg>
+              <p></p>
+            </div>
+            <div id="summaries" hidden></div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <dialog id="dialog" aria-labelledby="edit-title">
+      <form class="stack" id="editor">
+        <h2 id="edit-title"></h2>
+        <div class="stack" id="fields"></div>
+        <div class="error" id="edit-error" role="alert"></div>
+        <div class="line" id="actions">
+          <button type="button" id="cancel">إلغاء</button>
+          <button type="submit" id="save" class="primary">حفظ</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
