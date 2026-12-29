@@ -66,6 +66,29 @@ def health(app, port, pid, pin):
         client.close()
 
 
+def observe(base, app, port, policy, actor, event_id):
+    """Take a single approved availability sample. Export remains separately authorized."""
+    from monitoring import Monitor
+
+    receipt = json.loads((base / "deployment.json").read_text())
+    if receipt["app"] != app or receipt["url"] != f"http://127.0.0.1:{port}":
+        raise ValueError("Review the current deployment")
+
+    def live():
+        current = json.loads((base / "deployment.json").read_text())
+        return current["digest"] if current == receipt else None
+
+    def measure(pin):
+        try:
+            return health(app, port, receipt["pid"], pin)
+        except (OSError, ValueError, http.client.HTTPException):
+            return False
+
+    monitor = Monitor(policy, actor, live, ["availability"], 3600)
+    incident = monitor.probe("availability", measure, event_id=event_id)
+    return dict(app=app, digest=receipt["digest"], incident=incident)
+
+
 def serve(app, base, pin, port, minutes=60):
     expected, files = bundle(app)
     if pin != expected:
@@ -115,13 +138,16 @@ def serve(app, base, pin, port, minutes=60):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="agentc demo")
-    parser.add_argument("action", choices=["plan", "serve", "health", "snapshot", "restore"])
+    parser.add_argument("action", choices=["plan", "serve", "health", "monitor", "snapshot", "restore"])
     parser.add_argument("app", choices=APPS)
     parser.add_argument("--root", type=Path, default=Path.home()/".local/state/agentc-demos")
     parser.add_argument("--port", type=int)
     parser.add_argument("--minutes", type=int, default=60)
     parser.add_argument("--digest")
     parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--store", type=Path)
+    parser.add_argument("--actor")
+    parser.add_argument("--event")
     args = parser.parse_args(argv)
     port = args.port if args.port is not None else APPS[args.app][2]
     if not 1024 <= port <= 65535 or args.minutes < 1:
@@ -133,6 +159,12 @@ def main(argv):
     base = private(private(args.root) / args.app)
     if args.action == "serve":
         return serve(args.app, base, args.digest, port, args.minutes)
+    if args.action == "monitor":
+        from policy import Policy
+        if not args.store or not args.actor or not args.event:
+            parser.error("Specify coordinator store, actor and event")
+        print(json.dumps(observe(base, args.app, port, Policy(args.store, base), args.actor, args.event)))
+        return 0
     if args.action == "health":
         receipt = json.loads((base / "deployment.json").read_text())
         if (receipt["digest"] != bundle(args.app)[0] or receipt["url"] != f"http://127.0.0.1:{port}"

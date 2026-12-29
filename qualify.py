@@ -65,6 +65,7 @@ def build():
     include("docs/qualification.md")
     include("docs/license-review.md")
     include("docs/journey-validation.md")
+    include("docs/pilots.md")
     include("docs/benchmark-cases.json")
     for entry in ("server.py", "index.html", "README.md", "test_server.py", "check_browser.py"):
         include("examples/clinic-pilot/" + entry)

@@ -60,6 +60,22 @@ class LocalDeployments(unittest.TestCase):
                 with self.launch(app):
                     pass
 
+    def test_monitor_requires_consent_and_groups_repeated_outage(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "skills/agentc/scripts"))
+        from policy import Policy
+        store = self.base / "operator"
+        options = ["monitor", "clinic", "--store", store, "--actor", "owner", "--event"]
+        with self.launch("clinic"):
+            self.assertRaises(subprocess.CalledProcessError, self.call, *options, "denied")
+            policy = Policy(store, self.base / "clinic")
+            policy.configure("owner", "demo")
+            policy.approve("owner", "monitor", "availability", "3600")
+            self.assertIsNone(self.call(*options, "healthy")["incident"])
+        first = self.call(*options, "outage")["incident"]
+        self.assertIsNotNone(first)
+        self.assertEqual(first, self.call(*options, "outage-again")["incident"])
+
     @unittest.skipUnless(os.getenv("AGENTC_BROWSER_TEST") == "1", "opt-in Chromium")
     def test_restored_exam_must_not_display_stale_receipt(self):
         with self.launch("exam") as url:
