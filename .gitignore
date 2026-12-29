@@ -1,4 +1,5 @@
 __pycache__/
 .ruff_cache/
 .agentc/discovery/
+.agentc/studio/
 node_modules/

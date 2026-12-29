@@ -47,8 +47,12 @@ def run(a, preview, save):
     )
 
     def ask(key, question):
+        import customize
         print("\n" + question)
         options = ["preserve", "migrate"] if key.startswith("conflict-") else choices.get(key, [])
+        row = customize.settings(a.get("studio", {}))["questions"].get(key, {})
+        if row.get("type") == "choice":
+            options = row["options"]
         if options:
             print("  ".join(f"{i}. {x}" for i, x in enumerate(options, 1)))
         value = input(f"{key} > ").strip()
@@ -57,6 +61,8 @@ def run(a, preview, save):
             raise SystemExit
         if value.isdigit() and 1 <= int(value) <= len(options):
             return options[int(value) - 1]
+        if value and key.startswith("x_"):
+            customize.validate_reply(row, value, key)
         return value
 
     seen = set()
