@@ -1,6 +1,8 @@
 """Project-local AgentC interview and architecture previews."""
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -14,6 +16,7 @@ from tempfile import NamedTemporaryFile, mkdtemp
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
+import customize
 import managers
 import planning
 import plugins
@@ -76,15 +79,18 @@ def put(path, data):
 
 
 def preview(a):
-    if not isinstance(a, dict) or set(a) - FIELDS:
+    entries = yaml.safe_load((ROOT / "catalog.yaml").read_text())["entries"]
+    custom = isinstance(a, dict) and "studio" in a
+    if custom:
+        a, config, info = customize.derive(a, FIELDS, entries)
+    elif not isinstance(a, dict) or set(a) - FIELDS:
         raise ValueError(
             "Check interview field names: "
             + str(set(a) - FIELDS if isinstance(a, dict) else "expected object")
         )
     if "name" in a and not isinstance(a["name"], str):
         raise ValueError("Expected a project name")
-    entries = yaml.safe_load((ROOT / "catalog.yaml").read_text())["entries"]
-    plan = analyze(a, entries)
+    plan = analyze(a, entries, config["signals"] if custom else None)
     if a.get("domain"):
         plan["domain_pack"] = plugins.domain_pack(a)
         pack = plan["domain_pack"]
@@ -104,6 +110,8 @@ def preview(a):
     plan["diagrams"] = select(a, plan["signals"])
     plan["answers"] = a
     plan["stack"] = a.get("stack", {})
+    if custom:
+        customize.finish(plan, config, info, entries)
     return plan
 
 
@@ -177,6 +185,10 @@ def generate(folder, plan, previous=None):
         "offline": "العمل دون اتصال",
         "preserve": "سلوك نحافظ عليه",
     }
+    language = "en" if a.get("conversation_language") == "en" else "ar"
+    for key, requirement in plan.get("studio", {}).get("requirements", {}).items():
+        question = requirement["question"]
+        labels[key] = question.get(language) or question.get("ar") or question["en"]
     lines = ["# " + a["name"], "", "## ملخص المشروع", ""]
     for k, v in a.items():
         if k == "features" and isinstance(v, list):
@@ -248,6 +260,72 @@ def generate(folder, plan, previous=None):
     plan["revision"] = str(out)
 
 
+@contextlib.contextmanager
+def project_lock(root):
+    fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def normalize(answers):
+    inactive = (
+        plugins.DOMAIN_FIELDS - {"domain"} - set(plugins.domain_questions(answers))
+    )
+    for field in inactive:
+        answers.pop(field, None)
+    if "deferred" in answers:
+        answers["deferred"] = [
+            k for k in answers["deferred"] if k not in inactive and unresolved(answers.get(k))
+        ]
+
+
+def discover(root, values, existing):
+    plan = preview(values)
+    if existing and values.get("mode") != "new":
+        reconcile(plan, inspect_project(root))
+    plan["design_contracts"] = design_contracts(root, plan)
+    return plan
+
+
+def prepare(plan, root, home):
+    plan["phase2"] = {
+        "skills": resolver.resolve(plan, root, home),
+        "team": customize.team(plan, home),
+        "mcp": managers.integrations(plan, home, root),
+    }
+
+
+def previous_revision(folder):
+    previous = None
+    last = folder / "last-revision"
+    if last.is_file() and not last.is_symlink():
+        candidate = folder / last.read_text().strip()
+        if (
+            candidate.parent == folder
+            and candidate.name.startswith("revision-")
+            and candidate.is_dir()
+            and not candidate.is_symlink()
+        ):
+            previous = candidate
+    return previous
+
+
+def schedule(plan, previous):
+    answers = plan["answers"]
+    work = plan["phase2"]
+    work["backlog"] = (
+        planning.schedule(answers)
+        if answers.get("features") or answers.get("goal")
+        else {"features": [], "tasks": []}
+    )
+    work["findings"] = planning.review(plan, work["backlog"])
+    managers.assign(work)
+    planning.bind(plan, previous)
+
+
 def main():
     command = sys.argv[1:2]
     if command == ["guard"]:
@@ -274,11 +352,14 @@ def main():
     if sys.argv[1:2] == ["broker"]:
         from broker import cli
         return cli(sys.argv[2:])
+    if command in (["studio"], ["config"], ["templates"]):
+        import studio_api
+        sys.exit(studio_api.cli(sys.argv[1:]))
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog="Factory commands: doctor | guard rehearse | hosts status/select/probe | run | resume | github status | "
                "quality verify | benchmark run/report | qualify | release status/rehearse/inspect | "
-               "broker. Use COMMAND --help for details.",
+               "broker | studio | config | templates. Use COMMAND --help for details.",
     )
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--input", help="JSON answers file, or - for stdin")
@@ -384,11 +465,22 @@ def main():
     if args.probe_mcp:
         print(dump(managers.probe(args.probe_mcp, root, home)))
         return
+    writing = args.save or args.generate or args.plan or args.feedback or args.interview
+    with project_lock(root) if writing and not args.interview else contextlib.nullcontext():
+        run_interview(args, root, home, parser)
+
+
+def run_interview(args, root, home, parser):
     folder = root / ".agentc" / "discovery"
     state = folder / "answers.json"
     if any(p.is_symlink() for p in (folder.parent, folder, state)):
         raise ValueError("Refusing symlinked discovery storage")
-    answers = json.loads(state.read_text()) if state.exists() else {}
+    initial = state.read_text() if state.exists() else None
+    answers = json.loads(initial) if initial is not None else {}
+
+    def check_interview():
+        if state.is_symlink() or (state.read_text() if state.exists() else None) != initial:
+            raise ValueError("Answers changed during the interview. Reload before continuing.")
     if args.verify_skill:
         print(
             dump(resolver.verify(root, home, args.verify_skill, answers.get("stack")))
@@ -439,32 +531,23 @@ def main():
         routing = answers.get("routing", {})
         answers["routing"] = dict(allowed=allowed, models={k: v for k, v in choices if v},
                                   **{k: routing[k] for k in ("tokens", "unavailable") if k in routing})
-    inactive = (
-        plugins.DOMAIN_FIELDS - {"domain"} - set(plugins.domain_questions(answers))
-    )
-    for field in inactive:
-        answers.pop(field, None)
-    if "deferred" in answers:
-        answers["deferred"] = [
-            k for k in answers["deferred"] if k not in inactive and unresolved(answers.get(k))
-        ]
+    normalize(answers)
     if args.diagrams:
         answers["diagrams"] = args.diagrams
-    inventory = inspect_project(root) if existing else None
 
     def project_preview(values):
-        plan = preview(values)
-        if inventory and values.get("mode") != "new":
-            reconcile(plan, inventory)
-        plan["design_contracts"] = design_contracts(root, plan)
-        return plan
+        return discover(root, values, existing)
 
     if args.interview:
         import wizard
 
         def save_round():
-            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            put(state, dump(answers))
+            nonlocal initial
+            with project_lock(root):
+                check_interview()
+                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                initial = dump(answers)
+                put(state, initial)
 
         args.generate = wizard.run(answers, project_preview, save_round)
         args.save = True
@@ -479,11 +562,7 @@ def main():
     previous = None
     notes = []
     if args.generate or args.install or args.preview_plan:
-        plan["phase2"] = {
-            "skills": resolver.resolve(plan, root, home),
-            "team": managers.team(plan, answers.get("routing", {}), home),
-            "mcp": managers.integrations(plan, home, root),
-        }
+        prepare(plan, root, home)
     if args.install:
         if not state.is_file() or args.generate or args.input or args.interview:
             raise ValueError("Install separately against the saved brief")
@@ -492,44 +571,35 @@ def main():
         print(dump({"installed": resolver.install(plan, root, home, names, **options)}))
         return
     if args.generate or args.preview_plan:
-        last = folder / "last-revision"
-        if last.is_file() and not last.is_symlink():
-            candidate = folder / last.read_text().strip()
-            if (
-                candidate.parent == folder
-                and candidate.name.startswith("revision-")
-                and candidate.is_dir()
-                and not candidate.is_symlink()
-            ):
-                previous = candidate
+        previous = previous_revision(folder)
         if args.feedback:
             if not previous or not (previous / "review-manifest.json").is_file():
                 raise ValueError("Generate a gallery first")
             notes = planning.feedback(args.feedback, previous)
-        work = plan["phase2"]
-        work["backlog"] = (
-            planning.schedule(answers)
-            if answers.get("features") or answers.get("goal")
-            else {"features": [], "tasks": []}
-        )
-        work["findings"] = planning.review(plan, work["backlog"])
-        managers.assign(work)
-        planning.bind(plan, previous)
+        schedule(plan, previous)
     if args.generate or args.save:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if args.generate:
-            generate(folder, plan, previous)
-            out = Path(plan["revision"])
-            planning.save(out, plan, plan["phase2"], previous, notes)
-            put(last, out.name)
-        put(state, dump(answers))
-        put(folder / "latest.json", dump(plan))
+        with project_lock(root) if args.interview else contextlib.nullcontext():
+            if args.interview:
+                check_interview()
+            save_project(folder, plan, answers, previous, notes, args.generate)
     if args.interview:
         print(plan.get("gallery") or plan.get("revision") or state)
         if plan.get("render_error"):
             print(plan["render_error"])
     else:
         print(dump(plan))
+
+
+def save_project(folder, plan, answers, previous=None, notes=None, create_revision=False):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create_revision:
+        generate(folder, plan, previous)
+        out = Path(plan["revision"])
+        planning.save(out, plan, plan["phase2"], previous, notes or [])
+        put(folder / "last-revision", out.name)
+    if answers is not None:
+        put(folder / "answers.json", dump(answers))
+    put(folder / "latest.json", dump(plan))
 
 
 if __name__ == "__main__":

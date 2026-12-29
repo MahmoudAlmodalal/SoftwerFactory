@@ -1,0 +1,27 @@
+{
+  "questions": {
+    "x_cli": {
+      "ar": "هل يتغيّر أمر في الطرفية؟",
+      "en": "Does the CLI change?",
+      "type": "choice",
+      "options": ["yes", "no"],
+      "when": [{"field":"mode","op":"eq","value":"feature"}]
+    },
+    "x_compat": {
+      "ar": "أي أوامر سابقة يجب أن تبقى متوافقة؟",
+      "en": "Which existing commands must remain compatible?",
+      "when": [{"field":"x_cli","op":"eq","value":"yes"}]
+    }
+  },
+  "rules": {
+    "cli-tests": {
+      "when": [{"field":"x_cli","op":"eq","value":"yes"}],
+      "skill": "tdd",
+      "feature": {"id":"cli-tests","title":"اختبارات التوافق مع أوامر الطرفية","acceptance":"تنجح الأوامر القديمة بنفس المخرجات","allowed_paths":["tests"]}
+    },
+    "cli-docs": {
+      "when": [{"field":"x_cli","op":"eq","value":"yes"}],
+      "feature": {"id":"cli-docs","title":"تحديث دليل الأوامر","acceptance":"يتضمن الدليل مثالاً للأمر الجديد","allowed_paths":["README.md"],"depends":["cli-tests"]}
+    }
+  }
+}
