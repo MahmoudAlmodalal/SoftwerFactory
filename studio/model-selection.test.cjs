@@ -55,6 +55,10 @@ async function check(browser, legacy) {
       await field.selectOption(model);
       assert.equal(await field.inputValue(), model);
     }
+    const toggle = page.getByRole("checkbox", {name: "agy", exact: true});
+    await toggle.uncheck();
+    await toggle.check();
+    assert.equal(await selector("agy").inputValue(), expected.agy);
     for (const width of [1340, 900, 390]) {
       await page.setViewportSize({width, height: 900});
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

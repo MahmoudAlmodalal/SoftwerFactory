@@ -21,8 +21,8 @@ export function RefreshModels() {
     return (
       <p role="status">
         {t(
-          "اختر من القائمة الاحتياطية. لتحديثها من الأدوات المثبّتة، أعد تشغيل Studio.",
-          "Choose a model below. Restart Studio to refresh the lists from installed tools.",
+          "القائمة احتياطية. أعد تشغيل Studio لتحديثها والاحتفاظ بنماذج الوكلاء المعطّلين بعد مغادرة الصفحة.",
+          "Using fallback lists. Restart Studio to refresh models and retain disabled choices after leaving this page.",
         )}
       </p>
     );

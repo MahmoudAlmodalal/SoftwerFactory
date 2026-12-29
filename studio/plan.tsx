@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Save, CheckCircle2, ArrowRightLeft } from "lucide-react";
 import {
   Actions,
@@ -30,6 +30,8 @@ export function Team() {
     });
   const models = prefs.models;
   const inherited = config({ studio: doc.studio }).routing.models;
+  // Older servers reject inactive_models. Keep those choices in the open panel.
+  const legacyModels = useRef<Record<string, string>>({});
   function exclusion(h: string) {
     if (!allowed.includes(h)) return t("معطّل", "Disabled");
     if (!team.detected.includes(h))
@@ -50,6 +52,11 @@ export function Team() {
   const eligible = hosts.filter((h) => !reasons[h]);
   function select(h: string) {
     const enabled = allowed.includes(h);
+    if (enabled && !meta.modelCatalog)
+      legacyModels.current[h] = doc.routing?.models?.[h] || "";
+    const previous = meta.modelCatalog
+      ? doc.routing?.inactive_models?.[h]
+      : legacyModels.current[h];
     edit((d) => {
       d.studio ??= {};
       d.routing ??= {};
@@ -60,9 +67,9 @@ export function Team() {
         if (meta.modelCatalog)
           (d.routing.inactive_models ??= {})[h] = d.routing.models[h];
         delete d.routing.models?.[h];
-      } else if (!enabled && d.routing.inactive_models?.[h]) {
-        (d.routing.models ??= {})[h] = d.routing.inactive_models[h];
-        delete d.routing.inactive_models[h];
+      } else if (!enabled && previous) {
+        (d.routing.models ??= {})[h] = previous;
+        delete d.routing.inactive_models?.[h];
       }
     });
   }
