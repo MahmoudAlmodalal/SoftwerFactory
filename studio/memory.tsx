@@ -112,6 +112,7 @@ export function Memory({ run }: { run: Doc }) {
           <label className="check" key={a}>
             <input
               type="checkbox"
+              aria-label={t("مشاركة القرار مع ", "Share decision with ") + a}
               checked={targets.includes(a)}
               onChange={() =>
                 choose(
