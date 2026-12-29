@@ -128,12 +128,14 @@ def _scope(task, context, active_skills, project_remaining):
     return min(ceiling - used, project_remaining)
 
 
-def execute(task, context, active_skills, *, project_remaining, runner):
+def execute(task, context, active_skills, *, project_remaining, runner, retry=None):
     """Submit a bounded proposal. Never open, apply or execute returned files."""
     host = task["tool"]
     limit = _scope(task, context, active_skills, project_remaining)
     files = {path: context[path] for path in task["allowed_paths"]}
     contract = {k: task[k] for k in (*FIELDS, "artifacts", "allowed_paths")}
+    if retry is not None:
+        contract["retry"] = retry
     prompt = json.dumps(
         {
             "task": contract,

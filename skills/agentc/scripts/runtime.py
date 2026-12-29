@@ -124,9 +124,13 @@ def validate(plan):
                     raise ValueError("Subscription hosts only propose scoped diffs")
             elif not isinstance(code, str) or not code.strip():
                 raise ValueError("Expected a fixture command")
-            if i and (not a.get("alternative") or (not proposal and code in seen)):
+            alternative = a.get("alternative", "")
+            if not isinstance(alternative, str):
+                raise ValueError("Expected a text alternative")
+            approach = alternative.strip() if proposal else code
+            if i and (not alternative.strip() or approach in seen):
                 raise ValueError("Supply distinct approved alternatives")
-            seen.add(code)
+            seen.add(approach)
     done = set()
     while len(done) < len(tasks):
         batch = {
@@ -193,7 +197,8 @@ def propose(task, attempt, work, runner, active_skills, project):
     if isinstance(contract["acceptance"], list):
         contract["acceptance"] = json.dumps(contract["acceptance"], ensure_ascii=False)
     return subscription.execute(contract, context, instructions,
-                                project_remaining=attempt["cost"], runner=runner)
+                                project_remaining=attempt["cost"], runner=runner,
+                                retry=attempt.get("retry_context"))
 
 
 def execute(gate, project, head, task, attempt, base, control, dependencies,
@@ -583,7 +588,13 @@ def runtime(args, *, runner=None, active_skills=None, review=None, broker=None):
             for key in ready:
                 row = rows[key]
                 n = len(row["history"])
-                attempt = tasks[key]["attempts"][n]
+                attempt = tasks[key]["attempts"][n].copy()
+                attempt.pop("retry_context", None)
+                if n and attempt["worker"] in subscription.COMMANDS:
+                    # Never forward private reviewer notes, patch content or checkpoint data.
+                    reason = ("subscription exhausted" if row["history"][-1]["status"] == "exhausted"
+                              else "independent review requested repair")
+                    attempt["retry_context"] = dict(reason=reason, alternative=attempt["alternative"])
                 job = f"{key}-{n + 1}"
                 row["history"].append(
                     {
