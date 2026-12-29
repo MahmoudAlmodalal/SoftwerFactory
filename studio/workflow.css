@@ -1,0 +1,227 @@
+section.wf {
+  padding: 0;
+  overflow: hidden;
+}
+.wf-settings {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #fbfcfe;
+}
+.wf-settings summary {
+  font-weight: 600;
+  color: #385069;
+  font-size: 14px;
+}
+.wf-settings .grid {
+  margin: 16px auto;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.wf-blank {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  padding: 22px;
+  pointer-events: none;
+}
+.wf-blank svg {
+  width: 50px;
+  height: 50px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: #e0f8f0;
+  color: var(--primary);
+}
+.wf [data-kind] {
+  --ink: #13795c;
+  --wash: #e0f8f0;
+}
+.wf :is([data-kind="condition"], [data-kind="group"], [data-kind="review"]) {
+  --ink: #7050bb;
+  --wash: #f0ecff;
+}
+.wf :is([data-kind="approval"], [data-kind="check"]) {
+  --ink: #986018;
+  --wash: #fff2db;
+}
+.wf
+  :is(
+    [data-kind="code"],
+    [data-kind="cli"],
+    [data-kind="api"],
+    [data-kind="mcp"],
+    [data-kind="github"]
+  ) {
+  --ink: #3864c4;
+  --wash: #eaf1ff;
+}
+.wf .wf-palette {
+  gap: 6px;
+}
+.wf .wf-palette button {
+  font-size: 13px;
+  gap: 5px;
+  flex: auto;
+}
+.wf .wf-palette svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink);
+}
+.wf .wf-node .icon {
+  background: var(--wash);
+  color: var(--ink);
+}
+.wf .wf-node small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf .wf-panel .field + .field {
+  margin-top: 0;
+}
+.wf-panel .grid {
+  grid-template-columns: 1fr;
+}
+.wf-panel .grid .field {
+  min-width: 0;
+}
+.wf-layout > div:first-child {
+  min-width: 0;
+}
+.wf-panel p {
+  margin: 0;
+}
+.wf-panel code {
+  overflow-wrap: anywhere;
+}
+.wf-tools button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.wf-tools {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.wf-tools button {
+  padding: 6px 9px;
+  gap: 6px;
+}
+.wf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 294px;
+}
+.wf-view {
+  position: relative;
+  overflow: auto;
+  background:
+    radial-gradient(#d6deea 1px, transparent 1px) 0 0/16px 16px,
+    #f8fafd;
+  height: clamp(440px, 64vh, 760px);
+}
+.wf-node {
+  position: absolute;
+}
+.wf-node:has(.wf-card[aria-pressed="true"]) {
+  z-index: 1;
+}
+.wf-node .wf-card {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.wf-node .wf-card:active {
+  cursor: grabbing;
+}
+.wf-port {
+  position: absolute;
+  top: 26px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  touch-action: none;
+}
+.wf-port::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border: 2px solid #62809b;
+  border-radius: 50%;
+  background: white;
+}
+.wf-port.wf-in {
+  left: -14px;
+  opacity: 1;
+}
+.wf-out {
+  right: -14px;
+  cursor: crosshair;
+}
+.wf-out::before,
+.wf-in:not(:disabled)::before {
+  border-color: #176c58;
+  background: #64e3bc;
+}
+.wf-port[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 6px #36b08d36;
+}
+.wf-wires {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.wf-wires text {
+  font-weight: 650;
+  font-size: 12px;
+  text-anchor: middle;
+  stroke: #f8fafd;
+  stroke-width: 7;
+  paint-order: stroke;
+}
+.wf-card {
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  border-radius: 14px;
+  box-shadow: 0 3px 7px #132e4c0b;
+}
+.wf-card[aria-pressed="true"] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px #36b08d36;
+}
+.wf-card strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-panel {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+  border-inline-start: 1px solid var(--line);
+  max-height: calc(clamp(440px, 64vh, 760px) + 48px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.wf-panel .field + .field {
+  margin-top: 0;
+}
+@media (max-width: 860px) {
+  .wf-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wf-view {
+    height: 360px;
+  }
+}
