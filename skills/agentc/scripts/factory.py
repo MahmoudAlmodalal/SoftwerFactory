@@ -349,7 +349,13 @@ def cli(args):
     parser.add_argument("--mcp-spec", type=Path, help="Preview a selected external server setup")
     parser.add_argument("--approve-mcp", help="Digest of the reviewed setup")
     parser.add_argument("--install-approved", action="store_true", help="Install eligible skills for --agents")
+    provision = parser.add_mutually_exclusive_group()
+    provision.add_argument("--provision", action="store_true", help="Preview trusted local tools for --agents")
+    provision.add_argument("--apply-provision", action="store_true", help="Prepare selected pre-approved local tools")
     opts = parser.parse_args(args)
+    if opts.provision or opts.apply_provision:
+        check(opts.agents and not (opts.install_approved or opts.mcp_spec),
+              "Use --agents with one provisioning option")
     check(not opts.install_approved or opts.agents, "Use --install-approved with --agents")
     check(not opts.mcp_spec or opts.agents, "Use --mcp-spec with --agents")
     check(not opts.approve_mcp or opts.mcp_spec, "Missing server specification")
@@ -396,6 +402,12 @@ def cli(args):
         elif opts.agents:
             kwargs = dict(mode=opts.mode, payload=payload, routing=routing)
             result = agent_plan(root, Path.home(), plan, opts.install_approved, **kwargs)
+            if opts.provision or opts.apply_provision:
+                from factory_provision import provision
+                prepared = provision(root, Path.home(), result["capabilities"], apply=opts.apply_provision)
+                if opts.apply_provision:
+                    result = agent_plan(root, Path.home(), plan, **kwargs)
+                result["provision"] = prepared
             if opts.mcp_spec:
                 spec = json.loads(opts.mcp_spec.read_text())
                 check(spec.get("name") in {item["server"] for item in result["mcp"]},
