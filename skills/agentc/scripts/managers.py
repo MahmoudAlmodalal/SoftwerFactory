@@ -319,7 +319,14 @@ def probe(name, root, home, timeout=8):
     return _probe(name, root, home, path, row, timeout)
 
 
-def _probe(name, root, home, path, row, timeout):
+def call_registered(root, home, entry, arguments):
+    """Invoke only the tool pinned in a reviewed, operator-owned connector."""
+    command, *args = entry["argv"]
+    return _probe(entry["tool"], root, home, home / ".config/agentc/connectors.json",
+                  {"command":command, "args":args}, 10, arguments)
+
+
+def _probe(name, root, home, path, row, timeout, arguments=None):
     cmd = row.get("command", "")
     exe = shutil.which(cmd) if isinstance(cmd, str) and "\0" not in cmd else None
     args = row.get("args", [])
@@ -414,6 +421,10 @@ def _probe(name, root, home, path, row, timeout):
             )
             if not isinstance(tools, list):
                 raise TypeError("Invalid MCP tools list")
+            if arguments is not None:
+                if not any(tool.get("name")==name for tool in tools if isinstance(tool, dict)):
+                    raise ValueError("Registered MCP tool unavailable")
+                return send("tools/call", {"name":name, "arguments":arguments}, 3)
             return {
                 "server": name,
                 "connected": True,
