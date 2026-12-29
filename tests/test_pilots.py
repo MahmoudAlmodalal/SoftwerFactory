@@ -87,7 +87,9 @@ class Pilots(unittest.TestCase):
                     thread = threading.Thread(target=server.serve_forever, daemon=True)
                     thread.start()
                     env = dict(os.environ)
-                    env.setdefault("AGENTC_CHROMIUM", shutil.which("chromium"))
+                    env.setdefault("NODE_PATH", str(Path.home() / ".cache/agentc-tools/node_modules"))
+                    if chromium := shutil.which("chromium"):
+                        env.setdefault("AGENTC_CHROMIUM", chromium)
                     try:
                         with subprocess.Popen(["node", "-e", BROWSER, server.origin, platform],
                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,

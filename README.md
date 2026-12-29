@@ -90,11 +90,11 @@ the full gallery and browser checks.
 ```sh
 export NODE_PATH="$HOME/.cache/agentc-tools/node_modules"
 AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests
-python3 -B qualify.py --output "$(mktemp -d)"
+./agentc qualify --output "$(mktemp -d)" --json
 ```
 
 A successful rehearsal produces a reproducible ZIP and a readiness decision.
-A hold means evidence is still missing. Review [issue coverage](docs/coverage.md),
+`HOLD` exits with status 1 and lists missing evidence. Review [issue coverage](docs/coverage.md),
 [subscription controls](docs/subscriptions.md), [benchmark conditions](docs/benchmark.md),
 [contributing](CONTRIBUTING.md) and [changes](CHANGELOG.md) before rollout.
 The example deployment target supports a self-contained static site and a

@@ -55,6 +55,7 @@ class Ledger(unittest.TestCase):
         self.keys = {r: Ed25519PrivateKey.generate() for r in ("author", "reviewer")}
         self.pins = {r: {r: k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()}
                      for r, k in self.keys.items()}
+        self.pins["owner"] = "reviewer"
         self.write_pins()
         self.digest = "a" * 64
         self.commit = "b" * 40
@@ -131,6 +132,24 @@ class Ledger(unittest.TestCase):
         (self.root / "keys.json").chmod(0o644)
         with self.assertRaises(PermissionError):
             self.open()
+
+    def test_protected_update_requires_designated_owner_on_record_and_read(self):
+        group = "protected-self-update"
+        receipt, summary = self.receipt(group), self.summary(group)
+        del self.pins["owner"]
+        self.write_pins()
+        with self.assertRaises(PermissionError):
+            self.open().record(receipt, summary)
+        self.pins["owner"] = "other"
+        self.pins["reviewer"]["other"] = Ed25519PrivateKey.generate().public_key().public_bytes(
+            Encoding.Raw, PublicFormat.Raw).hex()
+        self.write_pins()
+        with self.assertRaises(PermissionError):
+            self.open().record(receipt, summary)
+        self.ledger.record(receipt, summary)
+        self.assertIn(group, self.ledger.read())
+        with self.assertRaises(PermissionError):
+            self.open().read()
 
     def test_complete_set_and_revocation(self):
         for group in qualify.REQUIREMENTS:

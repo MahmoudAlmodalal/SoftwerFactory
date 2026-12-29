@@ -58,6 +58,8 @@ def _verify(envelope, keys, digest, commit, requirements, tasks):
             or not all(value is True for value in result["checks"].values())
             or result["tasks"] != tasks[group]):
         raise ValueError("Incomplete or mismatched evidence")
+    if group == "protected-self-update" and result["reviewer"] != keys.get("owner"):
+        raise PermissionError("Protected updates require the designated owner")
     date = datetime.strptime(result["tested_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     if date > datetime.now(timezone.utc):
         raise ValueError("Future evidence")

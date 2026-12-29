@@ -245,8 +245,13 @@ def rehearse(lookup=None):
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         factory = base / "factory"
+        previous = base / "previous"
         with ZipFile(io.BytesIO(archive)) as z:
             z.extractall(factory)
+            z.extractall(previous)
+        # A distinct synthetic snapshot exercises the pointer switch on upgrade.
+        with (previous / "skills/agentc/SKILL.md").open("ab") as skill:
+            skill.write(b"\n<!-- previous rehearsal snapshot -->\n")
         env = {"HOME": tmp, "PATH": "", "PYTHONDONTWRITEBYTECODE": "1"}
         for mode in modes:
             project = base / mode
@@ -275,8 +280,13 @@ def rehearse(lookup=None):
             setup = factory / "setup_agentc.py"
             settings = project / "user-settings.json"
             settings.write_text('{"locale":"ar"}')
-            invoke(setup, "install", "--apply")
-            invoke(setup, "doctor")
+            invoke(previous / "setup_agentc.py", "install", "--apply")
+            aliases = [project / host / "skills/agentc" for host in (".agents", ".claude")]
+            old = aliases[0].resolve(strict=True)
+            invoke(setup, "upgrade", "--apply")
+            if (not invoke(setup, "doctor")["matches_source"]
+                    or aliases[0].resolve(strict=True) == old or not aliases[0].samefile(aliases[1])):
+                raise ValueError("Upgrade did not switch both host aliases")
             brief = json.loads((ROOT / "examples/clinic.json").read_text())
             brief.update(mode=mode, preserve="Booking receipts", diagrams="context")
             change = json.loads((ROOT / "examples/clinic-roadmap.json").read_text())
@@ -300,7 +310,6 @@ def rehearse(lookup=None):
                 raise ValueError("Missing scope change or work items")
             if mode == "existing" and not plan["observed"]["evidence"]:
                 raise ValueError("Missing adoption evidence")
-            invoke(setup, "upgrade", "--apply")
             invoke(setup, "doctor")
             invoke(setup, "uninstall", "--apply")
             if settings.read_text() != '{"locale":"ar"}':
