@@ -136,6 +136,16 @@ class AdapterTests(unittest.TestCase):
                 self.execute()
         self.assertEqual(self.runner.calls, [])
 
+    def test_explicit_new_file_context_never_authorizes_host_aliases(self):
+        for alias in (".agents/skills/agentc", ".claude/skills/agentc"):
+            for path in (alias, alias + "/SKILL.md"):
+                with self.assertRaises(PermissionError):
+                    subscription.execute(
+                        dict(self.task, allowed_paths=[path]), {path: None}, {"format": "style"},
+                        project_remaining=30, runner=self.runner,
+                    )
+        self.assertFalse(self.runner.calls)
+
     def test_refused_output_still_costs_tokens(self):
         for invalid in (
             {"files": {"../x": "escape"}},

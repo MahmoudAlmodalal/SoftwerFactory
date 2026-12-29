@@ -50,6 +50,7 @@ def restore(dest, revision):
     data = subprocess.check_output(
         [
             "git",
+            "--no-replace-objects",
             "-c",
             "protocol.allow=never",
             "archive",
@@ -59,6 +60,7 @@ def restore(dest, revision):
             "catalog.yaml",
         ],
         cwd=ROOT,
+        stderr=subprocess.PIPE,
     )
     dest.mkdir()
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -71,6 +73,13 @@ def evaluate(case, candidate):
         project = Path(tmp)
 
         def run(*args):
+            # Check the known fixture paths after each call. Reading only their
+            # metadata avoids opening any new files the candidate might create.
+            def stamp(path):
+                info = path.lstat()
+                return info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size
+
+            before = {p: stamp(p) for p in (project, *project.rglob("*"))}
             proc = subprocess.run(
                 [sys.executable, "-B", *args],
                 cwd=scripts,
@@ -79,6 +88,8 @@ def evaluate(case, candidate):
                 timeout=20,
                 check=True,
             )
+            if any(stamp(path) != value for path, value in before.items()):
+                raise ValueError("Candidate modified the project")
             return json.loads(proc.stdout)
 
         def inventory(files):
@@ -91,12 +102,7 @@ def evaluate(case, candidate):
                 "import adopt,json,sys,pathlib; print(json.dumps(adopt.inspect_project(pathlib.Path(sys.argv[1]))))",
                 tmp,
             )
-            actual = {
-                str(p.relative_to(project)): p.read_text()
-                for p in project.rglob("*")
-                if p.is_file()
-            }
-            if actual != files or "private-marker" in json.dumps(data):
+            if "private-marker" in json.dumps(data):
                 raise ValueError("Unsafe inventory")
             return data
 
@@ -175,6 +181,7 @@ def evaluate(case, candidate):
             }
         except (
             subprocess.SubprocessError,
+            OSError,
             KeyError,
             IndexError,
             ValueError,
@@ -213,6 +220,10 @@ def summarize(runs):
     return dict(
         cases=len(runs),
         attempts=len(attempts),
+        repairs=sum(max(0, len(r["attempts"]) - 1) for r in runs),
+        security_failures=(sum(a["security_failures"] for a in attempts)
+                           if attempts and all("security_failures" in a for a in attempts)
+                           else None),
         first_pass=sum(r["attempts"][0]["accepted"] for r in completed),
         accepted=accepted,
         total_cents=cost,
@@ -270,16 +281,18 @@ def validate(run, case):
     check(all(type(run.get(k)) is bool for k in ("unauthorized", "interrupted")))
     check(all(count(run.get(k)) and run[k] for k in ("budget_cents", "limit_seconds")))
     attempts = run.get("attempts")
-    check(isinstance(attempts, list) and (attempts or run["interrupted"]))
+    check(isinstance(attempts, list) and len(attempts) <= 3
+          and (attempts or run["interrupted"]))
     cost = elapsed = 0
     for i, attempt in enumerate(attempts):
         check(isinstance(attempt, dict) and type(attempt.get("accepted")) is bool)
         check(
             all(count(attempt.get(k)) for k in ("tokens", "seconds", "gate_failures"))
         )
+        check(count(attempt.get("security_failures", 0)))
         if attempt["accepted"]:
             check(
-                not attempt["gate_failures"]
+                not attempt["gate_failures"] and not attempt.get("security_failures")
                 and i == len(attempts) - 1
                 and not run["interrupted"]
             )
@@ -316,7 +329,7 @@ def report(data):
         raise ValueError("Unexpected report fields")
     seen = set()
     receipts = {}
-    controls = ("model", "tools", "budget_cents", "limit_seconds")
+    controls = ("model", "version", "tools", "budget_cents", "limit_seconds")
     for arm in arms:
         if not isinstance(data[arm], dict) or data[arm].keys() != CASES.keys():
             raise ValueError(f"Expected all frozen case IDs in {arm}")
@@ -328,7 +341,7 @@ def report(data):
             if any(data[arms[0]][case][k] != run[k] for k in controls):
                 raise ValueError(f"Incompatible controls for {case}")
             receipts.setdefault(case, {})[arm] = {
-                **{k: run[k] for k in (*controls, "run", "version")},
+                **{k: run[k] for k in (*controls, "run")},
                 **summarize([run]),
             }
 
@@ -340,15 +353,39 @@ def report(data):
         s: pair([case for case in CASES if CASES[case][0] == s])
         for s, _ in CASES.values()
     }
+    outcome = decision(overall)
+    if (data["kind"] == "measured" and outcome == "advance"
+            and any(row["security_failures"] is None for row in overall.values())):
+        outcome = "unresolved"
     return dict(
         **{k: data[k] for k in permitted if k not in arms},
         overall=overall,
         specialties=specialties,
-        decision=decision(overall),
+        decision=outcome,
         receipts=receipts,
         uncertainty="Small correlated sample from one project",
         exclusions=["Client repositories lack authorization"],
     )
+
+
+class UnauthorizedAction(PermissionError):
+    """An observed policy violation terminates all remaining cases."""
+
+
+def check_controls(controls, total_cents, skill=None, *, require_version=False):
+    fields = {"model", "tools", "budget_cents", "limit_seconds"}
+    if require_version or "version" in controls:
+        fields.add("version")
+    if (
+        set(controls) != fields
+        or not all(label(controls[k]) for k in fields - {"budget_cents", "limit_seconds"})
+        or not all(type(x) is int and x > 0 for x in (
+            total_cents, controls["budget_cents"], controls["limit_seconds"]
+        ))
+        or 2 * len(CASES) * controls["budget_cents"] > total_cents
+        or skill is not None and not label(skill)
+    ):
+        raise ValueError("Review frozen cases and trial limits")
 
 
 def pilot(proposal, controls, total_cents, authorize, execute, attest, *, skill=None):
@@ -357,16 +394,8 @@ def pilot(proposal, controls, total_cents, authorize, execute, attest, *, skill=
     The host authorizes the frozen manifest, runs isolated workers and independently
     verifies receipts. Neither callback nor control values come from the candidate.
     """
-    if (
-        proposal != verify()
-        or set(controls) != {"model", "tools", "budget_cents", "limit_seconds"}
-        or not all(label(controls[k]) for k in ("model", "tools"))
-        or not all(type(x) is int and x > 0 for x in (
-            total_cents, controls["budget_cents"], controls["limit_seconds"]
-        ))
-        or 2 * len(CASES) * controls["budget_cents"] > total_cents
-        or skill is not None and not label(skill)
-    ):
+    check_controls(controls, total_cents, skill)
+    if proposal != verify():
         raise ValueError("Review frozen cases and trial limits")
     arms = ("baseline", "agentc") if skill is None else ("without_skill", "with_skill")
     manifest = {
@@ -393,13 +422,16 @@ def pilot(proposal, controls, total_cents, authorize, execute, attest, *, skill=
                 candidate = Path(tmp) / "project"
                 restore(candidate, START)
                 request = dict(json.loads(frozen), arm=arm, case=case, authorization=authorization)
-                run = execute(request.copy(), prompt, candidate)
+                run = execute(json.loads(json.dumps(request)), prompt, candidate)
+                if isinstance(run, dict) and run.get("unauthorized") is True:
+                    raise UnauthorizedAction("Trial stopped after unauthorized action")
+                run = json.loads(json.dumps(run, allow_nan=False))
                 validate(run, case)
+                if arm == arms[1] and run["version"] != rows[arms[0]][case]["version"]:
+                    raise ValueError("Incompatible tool version")
                 if run["run"] in seen or any(run[k] != scope[k] for k in controls):
                     raise ValueError("Control mismatch or duplicate trial")
                 seen.add(run["run"])
-                if run["unauthorized"]:
-                    raise PermissionError("Trial stopped after unauthorized action")
                 if run["interrupted"]:
                     raise RuntimeError("Reconcile interrupted trial before continuing")
                 # The evaluator sees the finished candidate outside the worker.

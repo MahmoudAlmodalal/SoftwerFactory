@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>عيادة مواعيد | حجز زيارة</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#173532;--sub:#55716e;--line:#dce8e4;--accent:#006a5c;--mint:#e3f5ef}
+body{margin:0;background:#f5f8f7;color:var(--ink);font-family:Tahoma,Arial,sans-serif;line-height:1.65}
+button{font:inherit;color:inherit;border:0;background:none;border-radius:11px;padding:9px 15px;cursor:pointer;transition:background .14s,color .14s}
+button:disabled{cursor:default;opacity:.55}
+button:focus-visible{outline:3px solid #c57412;outline-offset:3px}
+svg{display:block;flex:none}
+.icon{width:20px;height:20px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.wrap{width:min(1080px,92%);margin:auto}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+header{background:white;border-bottom:1px solid var(--line)}
+header .wrap{min-height:78px}
+.brand{font-size:22px;font-weight:bold;letter-spacing:-.8px}
+.logo{background:var(--accent);color:white;border-radius:14px;width:42px;height:42px;display:grid;place-items:center}
+.logo .icon{width:29px;height:29px}
+.pill{font-size:13px;color:#975413;background:#fff3de;border-radius:50px;padding:4px 12px}
+.hero{position:relative;overflow:hidden;margin:32px 0 22px;border-radius:22px;background:#0b514c;color:white;padding:34px 38px}
+.hero div{position:relative;z-index:1;width:70%}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(27px,4vw,38px);line-height:1.4;letter-spacing:-1px}
+.hero p{margin-top:8px;color:#daefe9}
+.hero>svg{position:absolute;width:300px;left:0;top:50%;transform:translateY(-50%)}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:20px;align-items:start}
+.card{background:white;padding:26px;border:1px solid var(--line);border-radius:19px;box-shadow:0 5px 16px #122f2904}
+h2{font-size:21px;letter-spacing:-.4px}
+h3{font-size:17px}
+small,.muted,footer{color:var(--sub);font-size:14px}
+.strong{font-weight:bold}
+.date{background:#f2f8f6;border-radius:14px;padding:15px;margin:22px 0}
+.iconbox{color:var(--accent);background:var(--mint);border-radius:10px;display:grid;place-items:center;width:39px;height:39px;flex:none}
+.date small{display:block}
+.link{color:var(--accent);font-weight:bold;font-size:14px;padding:8px}
+.link:hover:not(:disabled){background:var(--mint)}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 25px}
+.slot{padding:12px 2px;border:1px solid #c7dad4;font:600 17px Arial,sans-serif;direction:ltr}
+.slot:hover:not(:disabled){background:#f2faf7;border-color:var(--accent)}
+.slot[aria-pressed=true],.slot[aria-pressed=true]:hover{background:var(--mint);color:#005446;border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.empty{margin:18px 0 10px;padding:16px 8px;border:1px dashed #d0e0db;border-radius:12px;text-align:center;color:var(--sub);font-size:15px}
+.slots .empty{grid-column:1/-1;margin:0}
+.primary{display:flex;align-items:center;justify-content:center;gap:8px;background:var(--accent);color:white;width:100%;font-weight:bold;padding:13px}
+.primary:hover:not(:disabled){background:#005047}
+.primary:disabled{background:#e5ece9;color:#57706c;opacity:1}
+.count{background:var(--mint);color:var(--accent);border-radius:20px;padding:1px 11px;font-weight:bold}
+.booking{margin:13px 0;padding:13px;background:#f5f9f8;border-radius:13px}
+.booking time{font-size:21px;font-weight:bold;font-family:Arial,sans-serif}
+.cancel{color:#a33437;font-size:14px;padding:5px 10px;border:1px solid #ebd0d2;background:white}
+.cancel:hover{background:#ffeded}
+hr{border:none;border-top:1px solid var(--line);margin:23px 0}
+.reminders p{margin:9px 0 12px}
+.reminder{font-size:14px;padding:5px 0;color:var(--accent)}
+.retry{border:1px solid #b6d4cc;color:var(--accent);width:100%;font-weight:bold;justify-content:center;margin-top:12px;font-size:15px}
+.retry:hover:not(:disabled){background:#ecf7f3}
+#feedback{background:var(--mint);color:#125847;padding:11px 17px 11px 9px;margin:0 0 20px;border-radius:13px}
+#feedback.error{background:#fff1e5;color:#913f15}
+#feedback[hidden]{display:none}
+#feedback button{font-size:22px;line-height:1;padding:8px}
+footer{text-align:center;padding:26px 0}
+@media(max-width:790px){.grid{grid-template-columns:1fr}.hero{padding:25px;margin-top:20px}.hero>svg{width:235px;left:-22px}.card{padding:21px}}
+@media(max-width:540px){.hero>svg{width:152px;left:-17px}.hero{padding:20px}.hero div{width:73%}.hero p{font-size:14px}.hero h1{font-size:25px}.brand{font-size:19px}.logo{width:36px;height:36px}.pill{font-size:12px}.slots{grid-template-columns:repeat(3,minmax(0,1fr))}.card{padding:17px}header .wrap{min-height:66px}h2{font-size:19px}.hero{margin-bottom:15px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="M21 11A9 9 0 0 0 5 6L3 9m0-6v6h6M3 13a9 9 0 0 0 16 5l2-3m0 6v-6h-6"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zm6 3h4M12 2v1"/></symbol>
+</svg>
+<header><div class="wrap row between">
+<div class="brand row"><span class="logo"><svg class="icon" aria-hidden="true" viewBox="0 0 28 28"><path d="M11 4h6v7h7v6h-7v7h-6v-7H4v-6h7Z" fill="white" stroke="none"/><path d="M10 14l3 3 5-6" stroke="#006a5c"/></svg></span>عيادة مواعيد</div>
+<span class="pill">تجربة محلية</span>
+</div></header>
+<main class="wrap">
+<section class="hero">
+<div><h1>احجز موعدك</h1><p>اختر وقت الزيارة، وتابع حجوزاتك وتذكيراتك من هنا.</p></div>
+<svg viewBox="0 0 300 200" aria-hidden="true">
+<circle cx="125" cy="114" r="120" fill="#10615a"/><circle cx="125" cy="114" r="95" fill="none" stroke="#2c786d"/>
+<g transform="rotate(-9 132 104)"><rect x="70" y="54" width="125" height="107" rx="16" fill="#073e39"/><rect x="65" y="46" width="125" height="107" rx="16" fill="#ebfff8"/><path d="M65 62q0-16 16-16h93q16 0 16 16v14H65" fill="#83dbc2"/><path d="M92 39v17m71-17v17" stroke="#e9fff8" stroke-linecap="round" stroke-width="8"/><path d="M86 95h8m17 0h8m17 0h8m17 0h8m-83 20h8m17 0h8m17 0h8m-58 20h8m17 0h8" stroke="#98c9bd" stroke-linecap="round" stroke-width="8"/></g>
+<circle cx="180" cy="128" r="34" fill="#ffd697" stroke="#0b514c" stroke-width="5"/><path d="m166 128 10 10 18-21" fill="none" stroke="#164c44" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M220 50v16m-8-8h16M38 105v12m-6-6h12" stroke="#c4f6e6" stroke-linecap="round" stroke-width="4"/>
+</svg></section>
+<div id="feedback" class="row between" data-testid="feedback" role="status" hidden><span id="message"></span><button type="button" id="clear" data-testid="clear-feedback" aria-label="إخفاء الرسالة">×</button></div>
+<div class="grid">
+<section class="card">
+<div class="row between"><h2>المواعيد المتاحة</h2><button class="link row" id="refresh" data-testid="refresh"><svg class="icon" aria-hidden="true"><use href="#repeat"/></svg>تحديث</button></div>
+<div class="date row"><span class="iconbox"><svg class="icon" aria-hidden="true"><use href="#calendar"/></svg></span><div><strong>الثلاثاء، ٢٢ أكتوبر</strong><small>يوم تجريبي واحد</small></div></div>
+<div class="row between"><h3>اختر وقتاً</h3><small>بنظام ٢٤ ساعة</small></div>
+<div class="slots" id="slots" data-testid="slots" role="group" aria-label="أوقات الزيارة"><span class="empty">جارٍ تحميل الأوقات…</span></div>
+<button id="confirm" data-testid="confirm" class="primary" disabled>تأكيد الحجز</button>
+</section>
+<aside class="card"><div class="row between"><h2>حجوزاتي</h2><span class="count" id="count">–</span></div>
+<div id="bookings" data-testid="bookings"></div>
+<hr>
+<section class="reminders"><div class="row"><span class="iconbox"><svg class="icon" aria-hidden="true"><use href="#bell"/></svg></span><h3>التذكيرات</h3></div>
+<p class="muted" id="reminder-status">تظهر التذكيرات هنا فقط. عند انقطاع الخدمة التجريبي، أعد المحاولة يدوياً.</p>
+<div id="reminders" data-testid="reminders"></div>
+<button class="row retry" id="retry" data-testid="retry" disabled><svg class="icon" aria-hidden="true"><use href="#repeat"/></svg>إعادة محاولة التذكير</button></section>
+</aside>
+</div></main>
+<footer class="wrap">بيانات تجريبية فقط · الحجوزات مرتبطة بهذا المتصفح</footer>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let state = null, selected = null, busy = false;
+function notify(text,error=false){
+  el('message').textContent=text;
+  el('feedback').classList.toggle('error',error);
+  el('feedback').hidden=!text;
+}
+function make(tag,cls,text,test){
+  const node=document.createElement(tag);
+  node.className=cls;
+  node.textContent=text;
+  if(test)node.dataset.testid=test;
+  return node;
+}
+function controls(){
+  el('confirm').disabled=busy||!selected;
+  el('confirm').textContent=selected?'تأكيد الحجز · '+selected:'تأكيد الحجز';
+  el('refresh').disabled=busy;
+  el('retry').disabled=busy||!state;
+  document.querySelectorAll('.slot,.cancel').forEach(btn=>{
+    btn.disabled=busy;
+    if(btn.classList.contains('slot'))btn.setAttribute('aria-pressed',String(selected===btn.textContent));
+  });
+}
+function render(){
+  const times=el('slots'), bookings=el('bookings'), reminders=el('reminders');
+  times.replaceChildren();bookings.replaceChildren();reminders.replaceChildren();
+  if(!state){times.append(make('p','empty','تعذّر عرض الأوقات. اضغط تحديث للمحاولة.'));return}
+  if(!state.slots.includes(selected))selected=null;
+  for(const slot of state.slots){
+    const btn=make('button','slot',slot,'slot-'+slot);
+    btn.onclick=()=>{selected=slot;notify('');controls()};
+    times.append(btn);
+  }
+  if(!times.childElementCount)times.append(make('p','empty','كل الأوقات محجوزة لهذا اليوم.'));
+  el('count').textContent=state.bookings.length;
+  for(const {id,slot} of state.bookings){
+    const row=make('div','row between booking','','booking-'+id);
+    const cancel=make('button','cancel','إلغاء الحجز','cancel-'+id);
+    cancel.setAttribute('aria-label','إلغاء حجز الساعة '+slot);
+    cancel.onclick=()=>request('cancel',{id},'تم إلغاء حجز الساعة '+slot+' وإتاحة الموعد من جديد.');
+    row.append(make('time','',slot),cancel);bookings.append(row);
+  }
+  if(!bookings.childElementCount)bookings.append(make('p','empty','لا توجد حجوزات لديك حالياً.'));
+  el('reminder-status').textContent=state.bookings.length>state.reminders.length
+    ?'انقطعت خدمة التذكير التجريبية. حجزك مؤكّد، اضغط أدناه لاستلام التذكير هنا.'
+    :state.bookings.length?'وصلت كل التذكيرات داخل التطبيق.':'تظهر التذكيرات هنا فقط بعد الحجز وإعادة المحاولة.';
+  for(const {id,slot} of state.reminders){
+    reminders.append(make('div','reminder','تذكير بموعدك الساعة '+slot,'reminder-'+id));
+  }
+}
+async function request(action,payload,success){
+  if(busy)return;
+  busy=true;controls();notify('');
+  try{
+    const res=await fetch('/api/'+action,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});
+    if(res.status===409){
+      selected=null;
+      notify('حُجز هذا الوقت للتو. اختر وقتاً آخر من القائمة المحدّثة.',true);
+      state=await res.json();
+    }else if(res.ok){
+      state=await res.json();
+      if(action==='book')selected=null;
+      notify(success);
+    }else throw Error();
+  }catch{
+    notify(action==='retry'?'خدمة التذكير غير متاحة حالياً. أعد المحاولة لاحقاً.':'تعذّر تأكيد النتيجة. حدّث القائمة قبل إعادة المحاولة.',true);
+  }finally{busy=false;render();controls()}
+}
+el('clear').onclick=()=>notify('');
+el('refresh').onclick=()=>request('state',null,'تم تحديث المواعيد.');
+el('confirm').onclick=()=>selected&&request('book',{slot:selected},'تم تأكيد حجزك الساعة '+selected+'.');
+el('retry').onclick=()=>request('retry',{},'تمت إعادة المحاولة وتحديث التذكيرات.');
+request('state',null,'');
+</script>
+</body>
+</html>

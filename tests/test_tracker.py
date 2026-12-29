@@ -156,6 +156,39 @@ class TrackerTest(unittest.TestCase):
             self.workflow.adopt("T45", 7)
         self.assertEqual(len(self.remote.issues), 1)
 
+    def test_manual_pr_lost_link_or_closed_issue_prevents_merge(self):
+        candidate = self.prepare()
+        self.workflow.protect()
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.start("F-1", "fix", sensitive=True)
+        pr = self.remote.pulls[0]
+        original = pr["body"]
+        pr["body"] = original.replace("Refs #7", "Refs #8")
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.merge("F-1", candidate)
+        pr["body"] = original
+        self.remote.issues[0]["state"] = "closed"
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.merge("F-1", candidate)
+        self.assertFalse(self.remote.merges)
+
+    def test_sync_and_finish_revalidate_issue_and_receipt(self):
+        candidate = self.prepare()
+        self.workflow.protect()
+        self.workflow.merge("F-1", candidate)
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.merge("F-1", dict(candidate, head="different"))
+        self.remote.issues[0]["body"] = "reassigned"
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.finish("F-1")
+        with self.assertRaises(tracker.Blocked):
+            self.workflow.sync("F-1", "title")
+        self.assertEqual(self.remote.issues[0]["state"], "open")
+        self.remote.issues[0].update(body="<!-- agentc:F-1 -->", state="closed")
+        with patch.object(self.remote, "request", wraps=self.remote.request) as request:
+            self.workflow.finish("F-1")
+            request.assert_called_once_with("GET", "issues/7")
+
     def test_current_verified_gates_only(self):
         candidate = self.prepare()
         self.workflow.checks = dict.fromkeys(tracker.GATES, 17)

@@ -262,6 +262,10 @@ def _decision(root, home, folder, stack, responsibility, digest, files, rule):
         if (
             report["candidate"] != verified
             or report["responsibility"] != responsibility
+            or any(
+                not re.fullmatch("[a-f0-9]{64}", case.get("case_sha256", ""))
+                for case in report["variants"]["baseline"].values()
+            )
             or evaluate(report)["recommendation"] != name
             or not any(case["passed"] for case in report["variants"][name].values())
             or any(

@@ -124,6 +124,52 @@ const assert = require('node:assert/strict');
     @unittest.skipUnless(
         HAS_RENDERER, "Requires Chromium and local Node rendering tools"
     )
+    def test_installed_aliases_resume_and_export_after_restart(self):
+        """Exercise both installed entry scripts without starting subscription hosts."""
+        env = dict(os.environ, HOME=str(self.project), NODE_PATH=NODE_PATH,
+                   AGENTC_CHROMIUM=str(BROWSER))
+        for mode in ("new", "existing"):
+            with self.subTest(mode=mode):
+                project = self.project / mode
+                project.mkdir()
+                if mode == "existing":
+                    (project / "package.json").write_text('{"dependencies":{"react":"18"}}')
+
+                def invoke(script, *flags, answers=None):
+                    return json.loads(subprocess.check_output(
+                        [sys.executable, "-B", script, "--project", project, *flags],
+                        input=json.dumps(answers).encode() if answers else None,
+                        env=env, cwd=project, timeout=120,
+                    ))
+
+                setup = ROOT / "setup_agentc.py"
+                invoke(setup, "--apply")
+                entry = "skills/agentc/scripts/agentc.py"
+                invoke(project / ".agents" / entry, "--input", "-", "--save",
+                       answers=dict(self.clinic, mode=mode))
+                plan = invoke(project / ".claude" / entry, "--request", "استكمل",
+                              "--diagrams", "context", "--generate")
+                self.assertEqual(plan["answers"]["mode"], mode)
+                if mode == "existing":
+                    self.assertIn("React", json.dumps(plan["observed"]))
+                self.browse(plan, """
+                    await page.click('#apply');
+                    await page.fill('#note', 'Check appointment conflict');
+                    await download('#export', 'feedback.json');
+                """)
+                feedback = self.project / "feedback.json"
+                report = json.loads(feedback.read_text())
+                manifest = Path(plan["revision"]) / "review-manifest.json"
+                self.assertEqual(report["revision"], json.loads(manifest.read_text())["revision"])
+                self.assertIn("Check appointment conflict", feedback.read_text())
+                feedback.unlink()
+                self.assertTrue(invoke(setup, "doctor")["matches_source"])
+                invoke(setup, "uninstall", "--apply")
+                self.assertTrue(manifest.exists())
+
+    @unittest.skipUnless(
+        HAS_RENDERER, "Requires Chromium and local Node rendering tools"
+    )
     def test_narrow_offline_gallery_exports_only_checked_views(self):
         plan = self.plan(
             "--generate",

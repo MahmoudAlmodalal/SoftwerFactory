@@ -88,6 +88,27 @@ class LocalDelivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             target.live()
 
+    def test_changed_policy_invalidates_package_even_when_deployment_reapproved(self):
+        package, release, merge = self.release(1)
+        self.policy.configure("owner", "v2")
+        self.policy.approve("owner", "deploy", "test", release)
+        with self.assertRaises(PermissionError):
+            self.target.deploy("owner", package, merge)
+        merge.assert_not_called()
+        self.assertIsNone(self.target.live())
+
+    def test_changing_policy_during_probe_cannot_activate_an_old_candidate(self):
+        package, release, merge = self.release(1)
+        def reapprove(path, digest):
+            self.policy.configure("owner", "v2")
+            self.policy.approve("owner", "deploy", "test", digest)
+            return True
+        self.health.side_effect = reapprove
+        with self.assertRaises(PermissionError):
+            self.target.deploy("owner", package, merge)
+        self.assertIsNone(self.target.live())
+        merge.assert_called_once()
+
     def test_pending_merge_uses_lookup_and_never_replays(self):
         package, release, merge = self.release(1)
         merge.side_effect = TimeoutError

@@ -212,6 +212,10 @@ def isolated_check(files, command, timeout=10, *, executable=()):
         return isolation.run(root, command, timeout)["status"] == "passed"
 
 
+class MissingObservation(ValueError):
+    """The requested file or field is absent from the evaluated revision."""
+
+
 def seal(policy, contract, before, reference, provider):
     """Exercise the baseline and reference independently before dispatch."""
     if not before or not reference or before == reference or provider.identity != contract["evaluator"]:
@@ -219,7 +223,11 @@ def seal(policy, contract, before, reference, provider):
     private = json.loads(json.dumps(contract))
     private["sources"] = [before, reference]
     for case in private["cases"]:
-        case["before"] = provider.scenario(before, case["requirement"], case["data"])
+        try:
+            case["before"] = provider.scenario(before, case["requirement"], case["data"])
+        except MissingObservation:
+            # Wrapping the expected value keeps absence distinct from any JSON expectation.
+            case["before"] = {"agentc.missing": True, "expected": case["expected"]}
         case["reference"] = provider.scenario(reference, case["requirement"], case["data"])
     public = freeze(private)
     target = policy.vault / (public["acceptance"] + ".contract")
@@ -279,10 +287,13 @@ def verify(policy, revision, attempt, provider):
                 )
         if "preview" in evidence:
             evidence["preview"]["removed"] = preview.removed is True
-    evidence["outcomes"] = [
-        provider.scenario(candidate, case["requirement"], case["data"])
-        for case in contract["cases"]
-    ]
+    try:
+        evidence["outcomes"] = [
+            provider.scenario(candidate, case["requirement"], case["data"])
+            for case in contract["cases"]
+        ]
+    except MissingObservation:
+        evidence["outcomes"] = None  # A missing candidate observation always fails acceptance.
     args = SimpleNamespace(attempt=attempt, **revision)
     result = _decide(args, contract, pin, evidence)
     if "review-deferred" not in result["failed"]["acceptance"]:

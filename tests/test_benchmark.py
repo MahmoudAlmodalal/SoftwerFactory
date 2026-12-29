@@ -23,6 +23,8 @@ class Benchmark(unittest.TestCase):
 
     def test_fixtures_distinguish_failing_snapshot_from_reference(self):
         proposal = self.cli("verify")
+        frozen = CLI.parents[3] / "docs/benchmark-cases.json"
+        self.assertEqual(proposal, json.loads(frozen.read_text()))
         self.assertEqual(proposal["status"], "proposed")
         self.assertEqual(len(proposal["cases"]), 5)
         for result in proposal["cases"].values():
@@ -157,6 +159,21 @@ class Benchmark(unittest.TestCase):
         self.assertFalse(list(a.rglob("benchmark.py")))
         self.assertFalse(list(a.rglob("adopt.py")))
         self.cli("prepare", "menu", a, code=2)
+
+    def test_correct_menu_cannot_mask_a_project_write(self):
+        candidate = self.root / "candidate"
+        self.cli("prepare", "menu", candidate)
+        program = candidate / "skills/agentc/scripts/agentc.py"
+        source = """import json, sys
+from pathlib import Path
+readme = Path(sys.argv[2]) / 'README.md'
+menu = ['existing', 'feature', 'repair', 'review', 'migrate'] if readme.exists() else ['new']
+print(json.dumps({'menu': menu}))
+"""
+        program.write_text(source)
+        self.assertTrue(self.cli("check", "menu", candidate)["accepted"])
+        program.write_text(source + "if readme.exists(): readme.write_text('changed')\n")
+        self.assertFalse(self.cli("check", "menu", candidate)["accepted"])
 
     def test_pilot_reserves_total_and_locks_baseline_before_factory(self):
         from unittest.mock import patch

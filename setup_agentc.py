@@ -101,15 +101,16 @@ def manage(args):
     links = [LINKS[h] for h in hosts]
     state = project / ".agentc"
     current = state / "current"
-    if state.is_symlink() or any(
-        p.is_symlink()
-        for l in links
-        for p in ((project / l).parent, (project / l).parent.parent)
-    ):
+    parents = [state]
+    for link in links:
+        directory = (project / link).parent
+        parents.extend((directory.parent, directory))
+    if any(p.is_symlink() for p in parents):
         raise ValueError("Unsafe parent link")
     removing = args.action == "uninstall"
     version, files = package(hosts) if not removing else ("", {})
     old = None
+    unchanged = []
     clean = False
     if current.is_symlink():
         old, previous_hosts, unchanged, clean = inspect_snapshot(current)
@@ -132,7 +133,8 @@ def manage(args):
         "Python >= 3.10": sys.version_info >= (3, 10),
         "PyYAML": removing or importlib.util.find_spec("yaml") is not None,
         "Linux": sys.platform == "linux",
-        "project": project.is_dir() and project not in (Path.home(), Path("/")),
+        "project": project.is_dir() and project not in (Path.home(), Path("/"), ROOT),
+        "directories": all(not p.exists() or p.is_dir() for p in parents),
     }
     if args.action == "install" and not up_to_date:
         checks["paths free"] = not any(
@@ -142,6 +144,22 @@ def manage(args):
         checks["safe upgrade"] = clean and intact and not os.path.lexists(dest)
     if removing:
         checks["receipt"] = bool(old)
+    # Preview the exact owned paths only. Never dump project files or settings.
+    changes = {}
+    if args.action != "doctor" and not up_to_date and all(checks.values()):
+        if not removing:
+            changes["write_snapshot"] = sorted(files)
+            if not old:
+                changes["create_links"] = links
+        else:
+            changes["remove_links"] = [
+                link for link in links if linked(project / link, TARGET)
+            ]
+        changes["pointer"] = "remove" if removing else "switch" if old else "create"
+        if old:
+            changes["remove_from_active"] = sorted(
+                [str(path.relative_to(old)) for path in unchanged] + ["receipt.json"]
+            )
     optional = optional_tools()
     print(
         json.dumps(
@@ -149,6 +167,7 @@ def manage(args):
                 "action": args.action,
                 "apply": args.apply,
                 "links": links,
+                "changes": changes,
                 "required": checks,
                 "hosts": {h: bool(shutil.which(h)) for h in hosts},
                 "optional": optional,

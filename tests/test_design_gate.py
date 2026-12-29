@@ -23,8 +23,9 @@ class DecisionTest(unittest.TestCase):
                 "acceptance": "ok",
             }
             self.assertFalse(gate.check("owner", "F1", inputs)["allowed"])
-            with self.assertRaises(PermissionError):
-                gate.review("owner", "owner", "data", "abc", "no", "no", "x")
+            for reviewer in ("owner", "OWNER", " owner "):
+                with self.assertRaises(PermissionError):
+                    gate.review("owner", reviewer, "data", "abc", "no", "no", "x")
             gate.review(
                 "owner",
                 "reviewer",

@@ -96,3 +96,7 @@ class DispatchTest(unittest.TestCase):
             final = runtime.runtime(args, runner=runner, review=lambda key, sha: "passed")
             self.assertEqual(final["tasks"]["F-build"]["status"], "passed")
             self.assertEqual([c[0][0] for c in runner.calls], ["codex", "claude"])
+            self.assertNotIn("retry", runner.calls[0][1]["task"])
+            self.assertEqual(runner.calls[1][1]["task"]["retry"], {
+                "reason": "independent review requested repair", "alternative": "retry",
+            })

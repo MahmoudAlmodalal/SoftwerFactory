@@ -180,6 +180,11 @@ class LocalBroker:
                        (_reference(self.actor, *grant, *cfg),)).fetchone()
             for grant in grants)
 
+    def authorized(self):
+        """Confirm all pins and approvals before the CLI calls the guard."""
+        with _ledger(self.policy) as db:
+            return all(self._authorized(db, task) for task in self.tasks.values())
+
     def preflight(self, host, tokens):
         target = self.hosts.get(host)
         reason = "missing_host"
@@ -331,6 +336,17 @@ class LocalBroker:
             _transition(db, key, "settled", row["spent"] + cost, 0, verdict)
             return True
 
+    def review_verdict(self, task, patch_sha256):
+        """Replay only a previously settled verdict for the latest exact patch."""
+        with _ledger(self.policy) as db:
+            row = db.execute("""SELECT state,outcome,reviewed_patch FROM leases
+                WHERE revision=? AND task=? ORDER BY attempt DESC LIMIT 1""",
+                             (self.revision, task)).fetchone()
+            if (row and row["state"] == "settled" and row["outcome"] in ("passed", "repair")
+                    and row["reviewed_patch"] == fingerprint([self.binding, patch_sha256])
+                    and self._authorized(db, self.tasks[task])):
+                return row["outcome"]
+
     def approved_review(self, task, attempt, key, patch_sha256):
         """Return the current policy version for an exact, independently accepted patch."""
         with _ledger(self.policy) as db:
@@ -361,6 +377,13 @@ class LocalBroker:
 
 
 _LABELS = {
+    "ambiguous_billing": "احتمال فوترة خارج الاشتراك",
+    "hosts": "المضيفون", "checks": "الفحوص", "used": "المستخدم والمحجوز",
+    "sha256": "بصمة التعديل", "approval_required": "الموافقة مطلوبة",
+    "invalid_scope_or_approval": "تحقّق من النطاق وإعدادات المنسّق والموافقات",
+    "missing sealed acceptance": "يلزم اعتماد اختبارات القبول",
+    "missing task inputs": "بيانات المهمة ناقصة", "revision changed": "تغيّرت النسخة",
+    "attempt limit": "استنفدت المحاولات",
     "ceiling": "السقف", "spent": "المحتسب", "held": "المحجوز", "available": "المتاح",
     "accounts": "آخر فحص للحسابات", "reservations": "الحجوزات", "budget": "الميزانية",
     "candidate_lost": "تعذّرت مراجعة التعديل", "history": "السجل", "plan": "الخطة", "plan_id": "معرّف الخطة", "revision": "الإصدار",

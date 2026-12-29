@@ -249,13 +249,34 @@ def generate(folder, plan, previous=None):
 
 
 def main():
+    command = sys.argv[1:2]
+    if command in (["doctor"], ["qualify"]) or sys.argv[1:3] == ["release", "status"]:
+        if not (ROOT / "qualify.py").is_file():
+            sys.exit("شغّل هذا الأمر من نسخة المصنع الكاملة")
+        sys.path.insert(0, str(ROOT))
+        import qualify
+        sys.exit(qualify.cli(sys.argv[1:]))
+    if command in (["hosts"], ["run"], ["resume"]):
+        import host_cli
+        sys.exit(host_cli.main(sys.argv[1:]))
+    if command in (["github"], ["quality"]):
+        import quality_cli
+        sys.exit(quality_cli.main(sys.argv[1:]))
+    if command == ["benchmark"]:
+        import benchmark_cli
+        sys.exit(benchmark_cli.main(sys.argv[1:]))
     if sys.argv[1:2] == ["release"]:
         from operations import cli
         return cli(sys.argv[2:])
     if sys.argv[1:2] == ["broker"]:
         from broker import cli
         return cli(sys.argv[2:])
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Factory commands: doctor | hosts status | run | resume | github status | "
+               "quality verify | benchmark run/report | qualify | release status/rehearse/inspect | "
+               "broker. Use COMMAND --help for details.",
+    )
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--input", help="JSON answers file, or - for stdin")
     parser.add_argument(

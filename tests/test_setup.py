@@ -46,8 +46,39 @@ class Setup(unittest.TestCase):
         )
         self.assertFalse(preview["optional"]["node"])
         self.assertFalse(preview["optional"]["chromium"])
+        self.assertEqual(preview["changes"]["create_links"], preview["links"])
+        self.assertIn("skills/agentc/SKILL.md", preview["changes"]["write_snapshot"])
+        self.assertIn("receipt.json", preview["changes"]["write_snapshot"])
         self.assertIn("PyYAML", self.invoke("doctor", success=False))
         self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_preview_detects_file_instead_of_host_directory_before_staging(self):
+        occupied = self.project / ".claude"
+        occupied.write_text("secret-token")
+        for flags in ([], ["--apply"]):
+            report = json.loads(self.invoke(*flags, success=False))
+            self.assertFalse(report["required"]["directories"])
+            self.assertEqual(report["changes"], {})
+            self.assertEqual(list(self.project.iterdir()), [occupied])
+        self.assertEqual(occupied.read_text(), "secret-token")
+
+    def test_uninstall_preview_accounts_for_edits_and_replaced_links(self):
+        self.invoke("--apply")
+        for action in ("doctor", "install", "upgrade"):
+            self.assertEqual(json.loads(self.invoke(action))["changes"], {})
+        first, second = self.hosts
+        skill = first.resolve() / "SKILL.md"
+        skill.write_text("secret-token")
+        second.unlink()
+        second.write_text("secret-token")
+        preview = json.loads(self.invoke("uninstall"))["changes"]
+        self.assertEqual(preview["remove_links"], [".agents/skills/agentc"])
+        self.assertNotIn("skills/agentc/SKILL.md", preview["remove_from_active"])
+        self.assertIn("receipt.json", preview["remove_from_active"])
+        self.assertTrue(first.is_symlink())
+        self.assertEqual(json.loads(self.invoke("uninstall", "--apply"))["changes"], preview)
+        self.assertEqual(skill.read_text(), "secret-token")
+        self.assertEqual(second.read_text(), "secret-token")
 
     def test_reinstall_preserves_untracked_content_at_previous_version(self):
         self.invoke("--apply")

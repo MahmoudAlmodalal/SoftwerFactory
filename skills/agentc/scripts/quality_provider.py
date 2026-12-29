@@ -29,15 +29,25 @@ def _commit(repo, oid):
     return [line[7:].decode("ascii") for line in headers.splitlines() if line.startswith(b"parent ")]
 
 
-def _tree(repo, oid):
+def _tree(repo, oid, *, factory_aliases=False):
     # Fetch raw blobs, without checkout filters, export substitutions or worktree edits.
     _commit(repo, oid)
+    # Only the factory's two fixed Git aliases can be validated as metadata.
+    # Never materialize or follow any symlink in an isolated command's input.
+    aliases = {".agents/skills/agentc", ".claude/skills/agentc"} if factory_aliases else set()
     entries = []
     total = 0
     for row in _git(repo, "ls-tree", "--full-tree", "-rlz", oid).split(b"\0")[:-1]:
         header, path = row.split(b"\t", 1)
         mode, kind, sha, size = header.split()
         name = path.decode("utf-8")
+        if name in aliases:
+            target = b"../../skills/agentc"
+            if (mode != b"120000" or kind != b"blob" or int(size) != len(target)
+                    or _git(repo, "cat-file", "blob", sha.decode("ascii")) != target):
+                raise ValueError("Invalid factory alias")
+            aliases.remove(name)
+            continue
         if (mode not in (b"100644", b"100755") or kind != b"blob"
                 or any(p in ("", ".", "..", ".git") for p in name.split("/"))):
             raise ValueError("Unsupported Git entry")
@@ -60,6 +70,8 @@ def _tree(repo, oid):
         pos += 1
         if executable_bit:
             executable.add(name)
+    if factory_aliases and (aliases or "skills/agentc/SKILL.md" not in files):
+        raise ValueError("Missing factory entry points")
     if pos != len(data):
         raise ValueError("Unexpected Git response")
     return files, executable
@@ -69,11 +81,14 @@ class LocalProvider:
     """Commands and callbacks must come from the evaluator, never from the candidate."""
 
     def __init__(self, repo, identity, current, checks, scenario, review=None, *,
-                 fixture_only=False, timeout=10):
+                 fixture_only=False, timeout=10, factory_aliases=False):
         self.repo = Path(repo).resolve(strict=True)
         if (not isinstance(identity, str) or not identity.strip() or type(timeout) is not int
                 or not 1 <= timeout <= 300 or type(fixture_only) is not bool):
             raise ValueError("Invalid evaluator settings")
+        if type(factory_aliases) is not bool:
+            raise ValueError("Expected explicit factory mode")
+        self._factory_aliases = factory_aliases
         self.identity = identity
         self.fixture_only = fixture_only
         self._current = current
@@ -92,7 +107,7 @@ class LocalProvider:
 
     def _snapshot(self, source):
         if self._source is None or source != self._source:
-            self._files, self._executable = _tree(self.repo, source)
+            self._files, self._executable = _tree(self.repo, source, factory_aliases=self._factory_aliases)
             self._source = source
         return self._files
 

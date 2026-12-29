@@ -129,3 +129,41 @@ class LocalGateTests(unittest.TestCase):
         self.commands["unit"] = ["./candidate-test"]
         with self.assertRaises(ValueError):
             self.provider()
+
+    def test_factory_mode_checks_both_fixed_links_without_following_them(self):
+        skill = self.repo / "skills/agentc/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("Approved source")
+        for host in (".agents", ".claude"):
+            alias = self.repo / host / "skills/agentc"
+            alias.parent.mkdir(parents=True)
+            alias.symlink_to("../../skills/agentc")
+        self.git("add", ".")
+        self.git("commit", "-qm", "factory")
+        commit = self.git("rev-parse", "HEAD")
+        with self.assertRaises(ValueError):
+            self.provider().scenario(commit, "R", "capacity")
+        provider = LocalProvider(
+            self.repo, "operator", self.revision.copy, {},
+            lambda files, *_: files, fixture_only=True, factory_aliases=True)
+        snapshot = provider.scenario(commit, "R", None)
+        self.assertEqual(snapshot["skills/agentc/SKILL.md"], b"Approved source")
+        self.assertNotIn(".claude/skills/agentc", snapshot)
+        self.assertNotIn(".agents/skills/agentc", snapshot)
+        extra = self.repo / "extra"
+        extra.symlink_to("skills/agentc")
+        self.git("add", "extra")
+        self.git("commit", "-qm", "unexpected link")
+        with self.assertRaises(ValueError):
+            provider.scenario(self.git("rev-parse", "HEAD"), "R", None)
+        extra.unlink()
+        for replacement in (None, "../../../other", "regular"):
+            alias.unlink(missing_ok=True)
+            if replacement == "regular":
+                alias.write_text("../../skills/agentc")
+            elif replacement:
+                alias.symlink_to(replacement)
+            self.git("add", "-A")
+            self.git("commit", "-qm", "untrusted alias")
+            with self.assertRaises(ValueError):
+                provider.scenario(self.git("rev-parse", "HEAD"), "R", None)
