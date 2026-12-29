@@ -375,6 +375,62 @@ class StudioGitHub(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "squash"):
             self.call("prepare")
 
+    def test_verified_remote_commit_can_be_checked_in_an_isolated_mirror(self):
+        self.merge_fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", *args], cwd=project, text=True
+                ).strip()
+
+            git("init", "-q")
+            (project / "feature.py").write_text("n = 1")
+            git("add", "feature.py")
+            git(
+                "-c",
+                "user.name=Demo",
+                "-c",
+                "user.email=a@example.test",
+                "commit",
+                "-qm",
+                "feature",
+            )
+            sha = git("rev-parse", "HEAD")
+            self.data.update(operation="verify")
+            self.data["saved"]["studio"]["checks"] = [
+                {
+                    "stage": "post",
+                    "id": "python-syntax",
+                    "runner": "local",
+                    "required": True,
+                }
+            ]
+            self.pr.update(merged=True, merge_commit_sha=sha)
+            remote = self.remote.responses
+            remote["git/commits/" + sha] = remote["git/commits/" + "d" * 40]
+            remote["branches/dev"]["commit"]["sha"] = sha
+            remote[f"commits/{sha}/check-runs?per_page=100"] = {
+                "check_runs": [self.check]
+            }
+            real_run = subprocess.run
+
+            def offline(args, **kw):
+                if "fetch" in args:
+                    self.assertIn("https://github.com/demo/sample.git", args)
+                    self.assertEqual(args[-1], sha)
+                    args = ["git", "fetch", "--depth=1", str(project), sha]
+                    kw["env"] = {"PATH": "/usr/bin:/bin"}
+                return real_run(args, **kw)
+
+            self.remote.fetch = gh.GitHub("demo/sample").fetch
+            with patch("subprocess.run", side_effect=offline):
+                result = self.approved()
+            self.assertEqual(result["local_checks"], {"python-syntax": "passed"})
+            self.assertEqual(result["status"], "passed")
+            self.assertFalse((self.root / ".git").exists())
+
     def test_tracker_owned_pr_cannot_skip_separate_ledger_review(self):
         self.merge_fixture()
         self.pr["body"] = "<!-- agentc:T12:feat -->\nRefs #12"

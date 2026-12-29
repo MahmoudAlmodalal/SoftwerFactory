@@ -172,8 +172,8 @@ export function GitHub() {
             </p>
             <p>
               {t(
-                "حدّد معرّف التطبيق لكل فحص إلزامي، حتى الفحوصات المحلية. يلزم نجاح فحص موثوق واحد على الأقل قبل الدمج وبعده.",
-                "Pin a GitHub App ID for each required check, including local checks. At least one trusted check must pass at each stage.",
+                "حدّد معرّف التطبيق لكل فحص GitHub إلزامي، مع فحص موثوق واحد على الأقل قبل الدمج وبعده. تُفحص النسخة المحددة محلياً في مستودع مؤقت إذا لزم جلبها.",
+                "Pin GitHub App IDs for required GitHub checks, at least one before and after merge. Local checks can fetch the exact revision into a temporary mirror.",
               )}
             </p>
             <h3>{t("عملية واحدة", "One action")}</h3>

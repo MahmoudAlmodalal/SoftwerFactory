@@ -295,7 +295,7 @@ def execute(root, home, node, context):
                         quality_provider._tree(
                             root,
                             sha,
-                            factory_aliases=Path(root).resolve()
+                            factory_aliases=context.get("factory",False) or Path(root).resolve()
                             == Path(__file__).resolve().parents[3],
                         )[0]
                         if pinned

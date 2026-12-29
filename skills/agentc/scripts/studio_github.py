@@ -92,6 +92,37 @@ class GitHub:
             "repos/" + self.repo + ("/" + path if path else ""), method, payload
         )
 
+    def fetch(self, folder, sha):
+        """Fetch the single approved SHA to a disposable, hook-free bare repository."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(
+            GIT_ALLOW_PROTOCOL="https",
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_TERMINAL_PROMPT="0",
+            GH_PROMPT_DISABLED="1",
+        )
+        for args in (
+            ["init", "--bare", "--template="],
+            [
+                "-c",
+                "credential.helper=!gh auth git-credential",
+                "fetch",
+                "--no-tags",
+                "--depth=1",
+                "https://github.com/" + self.repo + ".git",
+                _sha(sha),
+            ],
+        ):
+            subprocess.run(
+                ["git", "-c", "core.hooksPath=/dev/null", *args],
+                check=True,
+                cwd=folder,
+                env=env,
+                capture_output=True,
+                timeout=90,
+            )
+
     def push(self, root, branch, sha):
         """Publish one reviewed commit to a new ref. Ignore project hooks and remotes."""
         ref = "refs/heads/" + _branch(branch)
@@ -312,6 +343,11 @@ def _run(root, home, plan, context, github):
     if element.get(op) != "deny":
         element[op] = "each"
     scopes["element"] = element
+    effects = [
+        {"operation": "check", "target": row["id"]} for row in plan.get("local", [])
+    ]
+    if effects:
+        effects.append({"operation": "github.fetch", "target": plan["repo"]})
     permission = studio_permissions.authorize(
         root,
         home,
@@ -319,9 +355,7 @@ def _run(root, home, plan, context, github):
         target=json.dumps(plan, ensure_ascii=False, sort_keys=True),
         revision=_digest([plan, context.get("revision")]),
         run=context["run"],
-        effects=[
-            {"operation": "check", "target": row["id"]} for row in plan.get("local", [])
-        ],
+        effects=effects,
         **scopes,
     )
     if not permission["allowed"]:
@@ -497,15 +531,27 @@ def _review(api, plan, pr, path):
     )
 
 
-def _local_results(root, home, plan, stage, sha):
+def _local_results(api, root, home, plan, stage, sha):
     import studio_quality
 
     rows = [r for r in plan["local"] if r["stage"] == stage]
     if not rows:
         return {}
-    result = studio_quality.execute(
-        root, home, {"phase": stage}, {"sha": sha, "checks": rows}
-    )
+    context = {
+        "sha": sha,
+        "checks": rows,
+        "factory": Path(root).resolve() == Path(__file__).resolve().parents[3],
+    }
+    result = studio_quality.execute(root, home, {"phase": stage}, context)
+    if result["status"] == "unavailable" and hasattr(api, "fetch"):
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                api.fetch(tmp, sha)
+                result = studio_quality.execute(
+                    Path(tmp), home, {"phase": stage}, context
+                )
+        except (OSError, subprocess.SubprocessError):
+            pass  # Missing proof remains unavailable, including after a successful merge.
     return {row["id"]: row["status"] for row in result["results"]}
 
 
@@ -547,7 +593,7 @@ def _merge(api, repo, plan, root, home):
         )
         _protect(api, plan)
         _review(api, plan, pr, path)
-        local = _local_results(root, home, plan, "pre", candidate)
+        local = _local_results(api, root, home, plan, "pre", candidate)
         require(
             all(v == "passed" for v in local.values()),
             "Local candidate checks: " + json.dumps(local),
@@ -590,7 +636,7 @@ def _merge(api, repo, plan, root, home):
         "Merged tree, ancestry or tip changed: " + sha,
     )
     checks = _checks(api, sha, plan["post_checks"])
-    local = _local_results(root, home, plan, "post", sha)
+    local = _local_results(api, root, home, plan, "post", sha)
     outcomes = set(checks.values()) | set(local.values())
     passed = outcomes == {"passed"}
     report = {
