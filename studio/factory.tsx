@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { Boxes, CheckCircle2, Download, Play, RotateCcw } from "lucide-react";
+import {
+  Boxes,
+  CheckCircle2,
+  Database,
+  Download,
+  Play,
+  RotateCcw,
+} from "lucide-react";
 import { api, Doc, useStudio } from "./shared";
 
 function download(name: string, blob: Blob) {
@@ -8,6 +15,11 @@ function download(name: string, blob: Blob) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function downloadZip(name: string, bundle: string) {
+  const bytes = Uint8Array.from(atob(bundle), (c) => c.charCodeAt(0));
+  download(name, new Blob([bytes], { type: "application/zip" }));
 }
 
 const localEnglish: Record<string, [string, string]> = {
@@ -35,6 +47,9 @@ const pendingEnglish: Record<string, string> = {
   الإشعارات: "Notifications",
   "الدفع الحقيقي": "Payment processing",
   النشر: "Deployment",
+  "تحصيل المدفوعات": "Payment processing",
+  "الإشعارات الخارجية": "External notifications",
+  "النشر الخارجي": "External deployment",
   "مزامنة البيانات": "Data sync",
 };
 
@@ -175,19 +190,7 @@ function LocalPlan({
             </button>
             <button
               type="button"
-              onClick={() =>
-                download(
-                  "app.zip",
-                  new Blob(
-                    [
-                      Uint8Array.from(atob(result.bundle), (c) =>
-                        c.charCodeAt(0),
-                      ),
-                    ],
-                    { type: "application/zip" },
-                  ),
-                )
-              }
+              onClick={() => downloadZip("app.zip", result.bundle)}
             >
               <Download />
               {t("المشروع والاختبارات", "Project and tests")} · ZIP
@@ -609,6 +612,163 @@ function FormDesigner({
   );
 }
 
+function RecordsPlan({
+  plan,
+  archive,
+  locked,
+  build,
+  close,
+}: {
+  plan: Doc;
+  archive?: Doc;
+  locked: boolean;
+  build: () => void;
+  close: () => void;
+}) {
+  const { t } = useStudio();
+  const { entities, reports, roles, pending } = plan.schema;
+  const titles = new Map<string, string>(
+    entities.map((e: Doc) => [e.id, e.title]),
+  );
+  const access: Record<string, string> = {
+    admin: t("مدير بما في ذلك الحذف", "Admin including deletion"),
+    editor: t("إضافة وتعديل", "Add and edit"),
+    viewer: t("قراءة فقط", "Read only"),
+  };
+  const types: Record<string, string> = {
+    text: t("نص", "Text"),
+    number: t("رقم", "Number"),
+    date: t("تاريخ", "Date"),
+    reference: t("مرتبط بـ", "Linked to"),
+  };
+  return (
+    <div className="factory-panel factory-records">
+      <div className="line">
+        <h3 className="grow">
+          <bdi>{plan.schema.title}</bdi>
+        </h3>
+        <button
+          type="button"
+          className="bare"
+          onClick={close}
+          disabled={locked}
+        >
+          {t("رجوع", "Back")}
+        </button>
+      </div>
+      <p>
+        {t(
+          "تطبيق محلي بقاعدة بيانات على جهازك. استخدم بيانات تجريبية فقط.",
+          "A local database app on your computer. Use sample data only.",
+        )}
+      </p>
+      <small>
+        <bdi>Python + SQLite</bdi> · {plan.board.tasks.length}{" "}
+        {t("مهمة", "tasks")} · {entities.length} {t("جداول", "tables")}
+      </small>
+      <div className="factory-tables">
+        {entities.map((entity: Doc) => (
+          <details key={entity.id}>
+            <summary>
+              <bdi>{entity.title}</bdi>
+              <small>
+                {entity.fields.length} {t("حقول", "fields")}
+              </small>
+            </summary>
+            {entity.fields.map((f: Doc) => (
+              <div key={f.name}>
+                <bdi>{f.label}</bdi> · {types[f.type]}{" "}
+                {f.ref && <bdi>{titles.get(f.ref)}</bdi>}
+                {!f.required && t(" · اختياري", " · Optional")}
+              </div>
+            ))}
+            {entity.unique.map((names: string[]) => (
+              <small key={names.join(",")}>
+                {t("منع التكرار", "Unique")} ·{" "}
+                <bdi>
+                  {names
+                    .map(
+                      (key) =>
+                        entity.fields.find((f: Doc) => f.name === key)?.label,
+                    )
+                    .join(" + ")}
+                </bdi>
+              </small>
+            ))}
+          </details>
+        ))}
+      </div>
+      {reports.length > 0 && (
+        <small>
+          {t("تقارير عدد السجلات", "Record counts")} ·{" "}
+          {reports.map((r: Doc) => titles.get(r.entity)).join(t("، ", ", "))}
+        </small>
+      )}
+      <small>
+        {t("الصلاحيات", "Access")} ·{" "}
+        {roles.map((r: string) => access[r]).join(t("، ", ", "))}
+      </small>
+      {!!pending.length && (
+        <p className="note">
+          {t("خارج نطاق التطبيق", "Outside this build")} ·{" "}
+          {pending
+            .map((s: string) => t(s, pendingEnglish[s] || s))
+            .join(t("، ", ", "))}
+        </p>
+      )}
+      {archive ? (
+        <>
+          <button
+            className="primary"
+            type="button"
+            onClick={() => downloadZip("records.zip", archive.bundle)}
+          >
+            <Download />
+            {t("تنزيل تطبيق قاعدة البيانات", "Download database app")} · ZIP
+          </button>
+          <h4>{t("كيف تشغّله على جهازك؟", "How to run it locally")}</h4>
+          <ol>
+            <li>
+              {t(
+                "فكّ ضغط الملف وافتح الطرفية داخل المجلد الذي يحتوي على server.py.",
+                "Extract the ZIP and open a terminal in the folder containing server.py.",
+              )}
+            </li>
+            <li>
+              {t(
+                "باستخدام بايثون 3.11 أو أحدث، شغّل الاختبارات ثم الخادم.",
+                "With Python 3.11 or later, run the tests then the server.",
+              )}
+              <code dir="ltr">python3 -I check.py</code>
+              <code dir="ltr">python3 -I server.py</code>
+            </li>
+            <li>
+              {t(
+                "افتح الرابط المحلي الظاهر في الطرفية. أدخل رمز الدور المناسب واحتفظ بالرموز سراً.",
+                "Open the local URL printed in the terminal. Enter the token for your role and keep the tokens private.",
+              )}
+            </li>
+          </ol>
+          <details>
+            <summary>{t("بصمة حزمة التنزيل", "Download checksum")}</summary>
+            <code dir="ltr">SHA-256 · {archive.sha256}</code>
+          </details>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="primary"
+          disabled={locked}
+          onClick={build}
+        >
+          <Play />
+          {t("ابنِ تطبيق قاعدة البيانات", "Build database app")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Factory({
   goal,
   disabled,
@@ -618,6 +778,8 @@ export function Factory({
 }) {
   const { t, state } = useStudio();
   const [plan, preview] = useState<Doc>();
+  const [records, setRecords] = useState<Doc>();
+  const [archive, setArchive] = useState<Doc>();
   const [run, update] = useState<Doc>({ status: "new" });
   const [result, finish] = useState<Doc>();
   const [agents, route] = useState<Doc>();
@@ -633,6 +795,27 @@ export function Factory({
     warn("");
     if (action === "build") update({ status: "running", events: [] });
     try {
+      if (action === "records.plan") {
+        setRecords(
+          await api("factory.records.plan", { goal, etag: state.etag }),
+        );
+        setArchive(undefined);
+        return;
+      }
+      if (action === "records.build") {
+        const output = await api("factory.records.build", {
+          goal,
+          id: records!.id,
+          etag: state.etag,
+        });
+        if (output.status !== "complete" || !output.bundle) {
+          throw new Error(
+            t("تعذّر تجهيز الحزمة.", "The build did not produce a package."),
+          );
+        }
+        setArchive(output);
+        return;
+      }
       const response = await api("factory." + action, {
         goal,
         id: action === "plan" ? undefined : plan?.id,
@@ -711,33 +894,71 @@ export function Factory({
   }, [plan, goal, building, result]);
   return (
     <div className="factory">
-      {!plan && (
+      {!records && !editing && (
         <div className="line">
+          {!plan && (
+            <>
+              <button
+                type="button"
+                disabled={locked || !goal}
+                onClick={() => request("plan")}
+              >
+                <Boxes />
+                {t("خطّط لبناء تطبيق", "Plan an app")}
+              </button>
+              <small>
+                {t(
+                  "جرّب «نظام حجوزات عيادة» أو «متجر مع سلة ودفع».",
+                  "Try “clinic bookings” or “online store with checkout”.",
+                )}
+              </small>
+            </>
+          )}
           <button
             type="button"
             disabled={locked || !goal}
-            onClick={() => request("plan")}
+            onClick={() => request("records.plan")}
           >
-            <Boxes />
-            {t("خطّط لبناء تطبيق", "Plan an app")}
+            <Database />
+            {t("خطّط لتطبيق بقاعدة بيانات", "Plan a database app")}
           </button>
           <small>
             {t(
-              "جرّب «نظام حجوزات عيادة» أو «متجر مع سلة ودفع».",
-              "Try “clinic bookings” or “online store with checkout”.",
+              "مثلاً مدرسة فيها طلاب وحضور وامتحانات وتقارير.",
+              "Try a school with students, attendance, exams and reports.",
             )}
           </small>
         </div>
       )}
       {busy && !building && (
-        <p role="status">{t("جارٍ إعداد الخطة…", "Preparing your plan…")}</p>
+        <p role="status">
+          {busy === "records.build"
+            ? t(
+                "جارٍ بناء التطبيق وتجهيز التنزيل…",
+                "Building the app and preparing the download…",
+              )
+            : t("جارٍ إعداد الخطة…", "Preparing your plan…")}
+        </p>
       )}
       {error && (
         <p role="alert" className="note err">
           {error}
         </p>
       )}
-      {plan && (
+      {records && (
+        <RecordsPlan
+          plan={records}
+          archive={archive}
+          locked={locked}
+          build={() => request("records.build")}
+          close={() => {
+            setRecords(undefined);
+            setArchive(undefined);
+            warn("");
+          }}
+        />
+      )}
+      {!records && plan && (
         <>
           <small>
             {t(
