@@ -14,6 +14,8 @@ import tempfile
 import zipfile
 
 import agentc
+import factory_capabilities
+import factory_planner
 import factory_run
 import managers
 import planning
@@ -227,66 +229,41 @@ def _execute(root, plan, assets, run, parallel):
             "sha256": digest(bundle), "bundle": base64.b64encode(bundle).decode(), "page": page}
 
 
-def agent_plan(root, home, plan, install=False):
-    """Prepare a normal Studio draft. Installing eligible packages never grants execution."""
+def agent_plan(root, home, plan, install=False, *, mode="balanced", payload=None, routing=None):
+    """Generate a Studio proposal. Installation does not authorize execution."""
     goal = plan["goal"]
-    features = [
-        {k: f[k] for k in ("id", "title", "acceptance", "depends")}
-        for f in plan["board"]["features"]
-    ]
-    extra = plan["pending"] if features else [
-        part.strip() for part in re.split(r"[,،;؛\n]+|\s+and\s+|\s+و\s+", goal, flags=re.I)
-        if part.strip()
-    ]
-    check(len(extra) <= 36, "قسّم الطلب إلى أقل من 37 جزءاً")
-    for index, text in enumerate(extra):
-        features.append(dict(id=f"feature-{index}", title=text, depends=[],
-                             acceptance=f"اختبر {text} بحالتي نجاح وفشل وسجّل النتيجة"))
-    check(features, "صف ميزة واحدة على الأقل")
-    keys = {f["id"] for f in features}
-    for feature in features:
-        if feature["title"] == "الدفع الحقيقي" and "checkout" in keys:
-            feature["depends"] = ["checkout"]
-            feature["acceptance"] = "اختبر النجاح والرفض ومنع تكرار الخصم بحساب اختبار فقط"
-        if feature["title"] == "الإشعارات" and "booking" in keys:
-            feature["depends"] = ["booking"]
-            feature["acceptance"] = "تحقق بمحاكاة من إرسال تذكير واحد وعدم إرساله بعد إلغاء الحجز"
-    features.append(dict(id="integration", title="ربط الميزات واختبار رحلة المستخدم",
-                         acceptance="ينجح اختبار الرحلة الكاملة مع حفظ البيانات ومعالجة الأخطاء",
-                         depends=[f["id"] for f in features]))
+    if payload is None:
+        features = factory_planner.draft(goal, plan["board"]["features"], plan["pending"])
+    else:
+        features = factory_planner.validate_plan(payload)
+    brief = factory_planner.brief(goal, features)
+    prefs = {"tokens": 6000 * len(features), **(routing or {})}
     doc = dict(mode="new", name=goal[:70], goal=goal, platforms="ويب",
                stack="HTML, CSS, JavaScript", diagrams="none", languages="العربية",
-               routing={"tokens": 6000 * len(features)}, features=features,
+               routing=prefs, features=features,
                constraints="المطلوب: " + goal + " · لا تنشر أو تتصل بخدمات حقيقية دون تفويض.")
+    proposal = agentc.discover(root, doc, False)
+    agentc.prepare(proposal, root, home)
+    info = factory_capabilities.select(features, proposal, mode)
+    if install and info["installable"]:
+        resolver.install(proposal, root, home, info["installable"])
+        agentc.prepare(proposal, root, home)
+        info = factory_capabilities.select(features, proposal, mode)
+    doc["routing"] = info["team"]["routing"]
     for feature in features:
-        key = feature["id"]
-        feature["allowed_paths"] = (["index.html", "app.js", "style.css", "tests/app.test.js"]
-                                    if key == "integration" else [f"src/{key}.js", f"tests/{key}.test.js"])
+        feature["skills"] = info["assignments"][feature["id"]]["skills"]
+    # Refresh the pins, design revision and routing after any installation.
     proposal = agentc.discover(root, doc, False)
     agentc.prepare(proposal, root, home)
     work = proposal["phase2"]
-    eligible = [m["id"] for m in work["skills"]["matches"] if m["status"] == "eligible"]
-    if install and eligible:
-        resolver.install(proposal, root, home, eligible)
-        agentc.prepare(proposal, root, home)
-        work = proposal["phase2"]
-    active = set(work["skills"]["activated"])
-    for feature in features:
-        # Planning and interview skills are not execution permissions.
-        roles = {"Developer", "Test engineer", "Designer", "Accessibility reviewer"}
-        if feature["id"] == "integration":
-            roles.update(("Architect", "Technical writer", "QA engineer"))
-        if feature["id"] in ("contacts", "booking", "checkout") or feature["id"].startswith("feature-"):
-            roles.add("Security reviewer")
-        feature["skills"] = [entry["id"] for entry in proposal["proposals"]
-                             if entry["role"] in roles and entry["id"] in active]
-    proposal["design_contracts"] = agentc.design_contracts(root, proposal)
     agentc.schedule(proposal, None)
     tasks = work["backlog"]["tasks"]
     card = {"id": "factory", "tasks": [t["id"] for t in tasks]}
     preview = studio_board._preview({"cards": [card]}, card, tasks)
-    doc["studio"] = {"workflow": preview["workflow"]}
-    return {"doc": doc, "blockers": preview["blockers"], "questions": proposal["questions"],
+    graph = preview["workflow"]
+    graph.update(parallel=3, budget=doc["routing"]["tokens"])
+    doc["studio"] = {"workflow": graph}
+    return {"doc": doc, "capabilities": info, "brief": brief, "blockers": preview["blockers"], "questions": proposal["questions"],
             "skills": work["skills"]["matches"], "mcp": work["mcp"]["servers"]}
 
 
@@ -302,7 +279,8 @@ def request(root, home, action, data):
         return build(root, plan, assets)
     if action == "factory.agents":
         with agentc.project_lock(root):
-            return agent_plan(root, home, plan)
+            return agent_plan(root, home, plan, mode=data.get("mode", "balanced"),
+                              routing=data.get("saved", {}).get("routing"))
     raise ValueError("Unknown factory action")
 
 
@@ -315,6 +293,11 @@ def cli(args):
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--agents", action="store_true", help="Output an editable Studio draft")
+    parser.add_argument("--mode", choices=factory_capabilities.MODES, default="balanced")
+    parser.add_argument("--tokens", type=int, help="Total agent token ceiling")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--ollama", metavar="MODEL", help="Plan with an installed local model")
+    source.add_argument("--features", type=Path, help="Import and validate a model-produced feature plan")
     parser.add_argument("--mcp-spec", type=Path, help="Preview a selected external server setup")
     parser.add_argument("--approve-mcp", help="Digest of the reviewed setup")
     parser.add_argument("--install-approved", action="store_true", help="Install eligible skills for --agents")
@@ -322,9 +305,21 @@ def cli(args):
     check(not opts.install_approved or opts.agents, "Use --install-approved with --agents")
     check(not opts.mcp_spec or opts.agents, "Use --mcp-spec with --agents")
     check(not opts.approve_mcp or opts.mcp_spec, "Missing server specification")
+    check(opts.agents or not (opts.ollama or opts.features or opts.tokens is not None or opts.mode != "balanced"),
+          "Planning options require --agents")
+    check(opts.tokens is None or opts.tokens > 0, "Expected a positive token ceiling")
+    check(not opts.mcp_spec or opts.mode != "local", "External servers disabled in local mode")
     root = opts.project.resolve(strict=True)
     assets = sources()
     plan = plan_goal(opts.goal, assets)
+    payload = None
+    if opts.ollama:
+        from factory_model import generate
+        payload = generate(opts.ollama, plan["goal"])
+    elif opts.features:
+        check(opts.features.is_file() and opts.features.stat().st_size <= 262144, "Expected a small plan file")
+        payload = opts.features.read_text()
+    routing = {"tokens": opts.tokens} if opts.tokens else {}
     if opts.status:
         print(agentc.dump(factory_run.status(root, plan)))
         return
@@ -338,14 +333,15 @@ def cli(args):
         if opts.plan:
             result = plan
         elif opts.agents:
-            result = agent_plan(root, Path.home(), plan, opts.install_approved)
+            kwargs = dict(mode=opts.mode, payload=payload, routing=routing)
+            result = agent_plan(root, Path.home(), plan, opts.install_approved, **kwargs)
             if opts.mcp_spec:
                 spec = json.loads(opts.mcp_spec.read_text())
                 check(spec.get("name") in {item["server"] for item in result["mcp"]},
                       "Server not selected for this project")
                 result["setup"] = managers.setup_mcp(spec, root, Path.home(), opts.approve_mcp)
                 if opts.approve_mcp:
-                    result["mcp"] = agent_plan(root, Path.home(), plan)["mcp"]
+                    result["mcp"] = agent_plan(root, Path.home(), plan, **kwargs)["mcp"]
         else:
             result = {"status": "needs-agent", **agent_plan(root, Path.home(), plan)}
     print(agentc.dump(result))
