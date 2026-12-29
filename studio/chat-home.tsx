@@ -1,3 +1,4 @@
+import { Factory } from "./factory";
 import { useRef, useState } from "react";
 import {
   Check,
@@ -292,6 +293,11 @@ export function ChatHome({ ready }: { ready: boolean }) {
               </button>
             </div>
           </form>
+          <Factory
+            key={state.workspace + taskText}
+            goal={taskText}
+            disabled={disabled}
+          />
         </section>
       ) : (
         <section>

@@ -149,3 +149,27 @@
     padding: 16px;
   }
 }
+.factory {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.factory > button {
+  justify-self: start;
+}
+.factory details,
+.factory ol {
+  margin: 12px 0;
+}
+.factory li {
+  margin-block: 6px;
+}
+.factory .line {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.factory summary {
+  color: var(--accent);
+  cursor: pointer;
+}

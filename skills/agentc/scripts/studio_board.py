@@ -1,5 +1,6 @@
 """Local planning cards. Only pinned workflows may dispatch under coordinator policy."""
 
+import json
 import re
 from copy import deepcopy
 from uuid import uuid4
@@ -143,7 +144,11 @@ def _preview(board, card, backlog):
             node.update(
                 host=t["tool"] or "",
                 model=t.get("model", ""),
-                prompt=t["objective"],
+                skills=t.get("skills", []),
+                prompt=t["objective"] + "".join(
+                    "\n" + field + ": " + json.dumps(t[field], ensure_ascii=False)
+                    for field in ("acceptance", "constraints") if t.get(field)
+                ),
                 paths=t["allowed_paths"],
             )
         nodes.append(node)
@@ -169,7 +174,8 @@ def _prepare(root, home, board, card, work):
     from subscription import COMMANDS
 
     team = work["team"]
-    if card.get("tasks") or any(c.get("parent") == card["id"] for c in board["cards"]):
+    linked = card.get("tasks") or any(c.get("parent") == card["id"] for c in board["cards"])
+    if linked:
         result = _preview(board, card, work["backlog"]["tasks"])
     else:
         prompt = "\n".join(filter(None, [card["title"], card.get("description")]))
@@ -197,7 +203,7 @@ def _prepare(root, home, board, card, work):
             node.update(host=host, model=team["models"].get(host, ""))
         if not node["tokens"]:
             node["tokens"] = min(team["token_limit"] or 4000, 4000)
-        if not node["paths"]:
+        if not node["paths"] and not linked:
             # Only exact project-relative filenames in the objective, not
             # filenames extracted from directories, URLs or absolute paths.
             names = re.split(r"[\s,،;:()`]+", node["prompt"])

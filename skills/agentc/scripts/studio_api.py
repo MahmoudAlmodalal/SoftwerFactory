@@ -27,6 +27,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "studio"
 BUILTIN = "python-project"
 LIMIT = 1_048_576
 SERVICES = {
+    "factory": "factory",
     "guided": "studio_guided",
     "run": "studio_run",
     "board": "studio_board",
@@ -266,7 +267,7 @@ class Workspace:
             plan = self.plan(doc, preview=True)
             plan["diagrams"]["sources"] = {
                 key: diagrams.draw(key, plan["answers"])
-                for key in plan["design_contracts"]
+                for key in plan["design_contracts"] if key in diagrams.VIEWS
             }
             return plan
         if data.get("etag") != state["etag"]:

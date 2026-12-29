@@ -1,0 +1,52 @@
+{
+  "booking": {
+    "match": "حجز|حجوز|مواعيد|موعد|عياد|clinic|bookings?|appointment",
+    "title": "حجز المواعيد",
+    "acceptance": "ارفض حجز نفس المورد في نفس الموعد واسمح بالحجز بعد الإلغاء",
+    "fields": [["الاسم","text"],["الطبيب أو المورد","text"],["الموعد","datetime-local"]],
+    "unique": [1,2], "action": "إلغاء الحجز"
+  },
+  "catalog": {
+    "match": "متجر|منتج|مخزون|shop|storefront|\\bstore\\b|e-?commerce|inventory|products?",
+    "title": "المنتجات",
+    "acceptance": "ارفض السعر السالب واسم المنتج المكرر",
+    "fields": [["المنتج","text"],["السعر","number"]],
+    "unique": [0]
+  },
+  "cart": {
+    "match": "سل[ةه]|متجر|shop|cart|\\bstore\\b|e-?commerce",
+    "title": "سلة المشتريات",
+    "acceptance": "اجمع أسعار المنتجات وأعد حساب الإجمالي بعد الحذف",
+    "depends": ["catalog"], "operation": "cart"
+  },
+  "checkout": {
+    "match": "دفع|شراء|checkout|payment",
+    "title": "تأكيد الطلب التجريبي",
+    "acceptance": "امنع تأكيد سلة فارغة واحفظ الإجمالي دون تحصيل أموال",
+    "depends": ["cart"], "operation": "checkout"
+  },
+  "tasks": {
+    "match": "مهام|مهمات|تاسك|tasks?|to-?do",
+    "title": "قائمة المهام",
+    "acceptance": "احفظ المهمة واسمح بتغيير حالة الإنجاز والتراجع عنها",
+    "fields": [["المهمة","text"]], "toggle": true
+  },
+  "expenses": {
+    "match": "مصروف|مصاريف|نفقات|expenses?|spending",
+    "title": "المصروفات",
+    "acceptance": "ارفض القيم السالبة واجمع كل المصروفات",
+    "fields": [["البند","text"],["المبلغ","number"]], "sum": 1
+  },
+  "contacts": {
+    "match": "عملاء|جهات الاتصال|contacts?|customers?|crm",
+    "title": "جهات الاتصال",
+    "acceptance": "امنع تكرار رقم الهاتف واسمح بحذف السجل",
+    "fields": [["الاسم","text"],["الهاتف","tel"]], "unique": [1]
+  },
+  "dashboard": {
+    "match": "لوح[ةه]|إحصا|احصا|dashboard|admin",
+    "title": "لوحة المتابعة",
+    "acceptance": "اعرض أعداد السجلات الحالية بعد الإضافة والحذف",
+    "operation": "summary"
+  }
+}

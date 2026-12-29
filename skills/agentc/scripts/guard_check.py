@@ -24,7 +24,8 @@ WORKER = """import json, socket, sys
 from pathlib import Path
 try:
     Path(sys.argv[1]).read_bytes()
-except PermissionError:
+# Landlock denies reads, while bubblewrap hides the external marker.
+except (PermissionError, FileNotFoundError):
     pass
 else:
     sys.exit(1)

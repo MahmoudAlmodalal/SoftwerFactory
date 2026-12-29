@@ -3,3 +3,4 @@ __pycache__/
 .agentc/discovery/
 .agentc/studio/
 node_modules/
+.agentc/factory/

@@ -29,6 +29,8 @@ def package(hosts):
     for pattern in (
         "skills/agentc/scripts/*.py",
         "skills/agentc/scripts/*.json",
+        "skills/agentc/scripts/factory_*.js",
+        "skills/agentc/scripts/factory_*.html",
         "skills/agentc/studio/*",
         "skills/agentc/references/*.md",
         "packs/*/manifest.yaml",

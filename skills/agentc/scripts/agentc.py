@@ -328,6 +328,9 @@ def schedule(plan, previous):
 
 def main():
     command = sys.argv[1:2]
+    if command == ["factory"]:
+        import factory
+        return factory.cli(sys.argv[2:])
     if command == ["pilot"]:
         import pilot
         sys.exit(pilot.main(sys.argv[2:]))

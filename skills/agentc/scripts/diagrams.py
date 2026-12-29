@@ -287,6 +287,22 @@ def design_contracts(root, plan):
     answers = plan["answers"]
     evidence = plan.get("observed", {}).get("evidence", [])
     contracts = {}
+    # A scoped written design is still subject to independent review and approval.
+    features = answers.get("features")
+    if (answers.get("diagrams") == "none" and isinstance(features, list) and features
+            and all(isinstance(f, dict) and f.get("allowed_paths") and f.get("acceptance")
+                    for f in features)):
+        requirements = {k: answers[k] for k in (
+            "goal", "features", "stack", "constraints", "privacy", "data",
+            "decisions", "acceptance", "services", "preserve",
+        ) if k in answers}
+        contract = {
+            "id": "specification", "project": fingerprint(str(root.resolve())),
+            "observed": evidence, "requirements": requirements,
+            "proposed_sha256": fingerprint(requirements),
+            "notes": answers.get("reviews", {}).get("specification", {}),
+        }
+        contracts["specification"] = dict(contract, revision=fingerprint(contract))
     for key in plan["diagrams"]["selected"]:
         if key in plan["diagrams"]["missing"]:
             continue
