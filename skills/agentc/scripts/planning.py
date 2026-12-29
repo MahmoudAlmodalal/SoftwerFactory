@@ -61,7 +61,7 @@ def schedule(a):
             "views": f.get("views"),
             "id": key,
             "title": f["title"],
-            "epic": f.get("epic") or a.get("goal") or a["name"],
+            "epic": f.get("epic") or a.get("goal") or a.get("name") or f["title"],
             "acceptance": f.get("acceptance")
             or (a.get("acceptance") if len(features) == 1 else None),
             "depends": deps,
@@ -408,7 +408,7 @@ def bind(plan, previous):
     designs = plan["design_contracts"]
     tasks = board["tasks"]
     versions = {}
-    totals = dict(Planner=0, Developer=0, Reviewer=0, repairs=0)
+    totals = {"Planner": 0, "Developer": 0, "Reviewer": 0, "repairs": 0}
     for t in tasks:
         f = features[t["feature"]]
         names = f["views"] if f["views"] is not None else list(designs)
@@ -430,6 +430,7 @@ def bind(plan, previous):
         t["revision"] = versions[t["id"]] = fingerprint({
             "task": t, "dependencies": [versions[k] for k in t["depends"]],
             "domain_decisions": plan.get("domain_pack", {}).get("decisions", {}),
+            **({"custom": plan["studio"]["requirements"]} if plan.get("studio", {}).get("requirements") else {}),
             "stack": plan["stack"], "platforms": plan["answers"].get("platforms"),
             "constraints": {k: plan["answers"].get(k) for k in
                             ("privacy", "decisions", "languages", "domain", "preserve")},
