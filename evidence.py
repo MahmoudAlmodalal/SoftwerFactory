@@ -102,17 +102,20 @@ class Registry:
         if (not home.is_absolute() or home.resolve() != home
                 or home.is_relative_to(root.resolve())):
             raise PermissionError("Registry must be external")
-        _private(home, directory=True)
-        keyring = home / "keys.json"
-        _private(keyring)
-        self.keys = decode(keyring.read_bytes())
+        self.keyring = home / "keys.json"
+        self._keys()
         self.db = home / "receipts.sqlite"
         self.scope = digest, commit, requirements, tasks
+
+    def _keys(self):
+        _private(self.keyring.parent, directory=True)
+        _private(self.keyring)
+        return decode(self.keyring.read_bytes())
 
     def record(self, raw, report):
         """The supplied report is hashed locally. Retain it separately under access control."""
         envelope = decode(raw)
-        result = _verify(envelope, self.keys, *self.scope)
+        result = _verify(envelope, self._keys(), *self.scope)
         artifacts = _report(report, result)
         try:
             os.close(os.open(self.db, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
@@ -134,6 +137,7 @@ class Registry:
         return result["requirement"]
 
     def read(self):
+        keys = self._keys()
         _private(self.db)
         results = {}
         reports = set()
@@ -142,7 +146,7 @@ class Registry:
                 "SELECT requirement,report,envelope,summary FROM evidence WHERE digest=? AND revision=?",
                 self.scope[:2],
             ):
-                result = _verify(decode(raw), self.keys, *self.scope)
+                result = _verify(decode(raw), keys, *self.scope)
                 pinned = dict(db.execute("SELECT task,hash FROM artifacts WHERE report=?", (report,)))
                 if pinned != _report(summary, result):
                     raise ValueError("Task evidence changed")

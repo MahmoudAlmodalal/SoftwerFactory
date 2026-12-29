@@ -139,17 +139,19 @@ class Ledger(unittest.TestCase):
         del self.pins["owner"]
         self.write_pins()
         with self.assertRaises(PermissionError):
-            self.open().record(receipt, summary)
+            self.ledger.record(receipt, summary)
+        self.pins["owner"] = "reviewer"
+        self.write_pins()
+        self.ledger.record(receipt, summary)
+        self.assertIn(group, self.ledger.read())
         self.pins["owner"] = "other"
         self.pins["reviewer"]["other"] = Ed25519PrivateKey.generate().public_key().public_bytes(
             Encoding.Raw, PublicFormat.Raw).hex()
         self.write_pins()
         with self.assertRaises(PermissionError):
-            self.open().record(receipt, summary)
-        self.ledger.record(receipt, summary)
-        self.assertIn(group, self.ledger.read())
+            self.ledger.record(receipt, summary)
         with self.assertRaises(PermissionError):
-            self.open().read()
+            self.ledger.read()
 
     def test_complete_set_and_revocation(self):
         for group in qualify.REQUIREMENTS:

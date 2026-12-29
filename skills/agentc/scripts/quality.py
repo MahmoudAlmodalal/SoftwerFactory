@@ -226,7 +226,8 @@ def seal(policy, contract, before, reference, provider):
         try:
             case["before"] = provider.scenario(before, case["requirement"], case["data"])
         except MissingObservation:
-            case["before"] = {"agentc.missing": True}
+            # Wrapping the expected value keeps absence distinct from any JSON expectation.
+            case["before"] = {"agentc.missing": True, "expected": case["expected"]}
         case["reference"] = provider.scenario(reference, case["requirement"], case["data"])
     public = freeze(private)
     target = policy.vault / (public["acceptance"] + ".contract")

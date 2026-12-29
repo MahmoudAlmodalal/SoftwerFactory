@@ -142,13 +142,15 @@ class VerificationTests(unittest.TestCase):
         f = self.fixture
         f.git("checkout", "-qb", "new-file", f.head)
         (f.repo / "new.txt").write_text("ready")
-        f.value.write_text('{"capacity":1,"limit":null}')
+        f.value.write_text('{"capacity":1,"limit":null,"options":{"agentc.missing":true}}')
         f.git("add", ".")
         f.git("commit", "-qm", "add file and nullable limit")
         reference = f.git("rev-parse", "HEAD")
         f.contract["cases"] = [
             dict(requirement="R", data={"path": "new.txt"}, expected="ready"),
             dict(requirement="R", data={"path": "settings.json", "key": "limit"}, expected=None),
+            dict(requirement="R", data={"path": "settings.json", "key": "options"},
+                 expected={"agentc.missing": True}),
         ]
         provider = f.provider()
         provider._scenario = quality_cli.file_scenario
