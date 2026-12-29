@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 
 import agentc
+import factory_delivery
 import factory_capabilities
 import factory_planner
 import factory_run
@@ -211,10 +212,11 @@ def _execute(root, plan, assets, run, parallel):
     page = assets["page.html"].replace("@@SCRIPT@@", script).replace("@@TITLE@@", html.escape(plan["goal"][:100]))
     files = {
         "index.html": page, "test.cjs": tests,
-        "README.md": "# تشغيل التطبيق\n\nافتح index.html في المتصفح. شغّل الاختبارات بأمر node test.cjs\n\n" + LIMITS,
         "plan.json": agentc.dump(plan), "tools.lock": agentc.dump(pins),
         "checks.json": agentc.dump(events),
     }
+    files.update(factory_delivery.extra_files(plan, models, events, pins))
+    files["SHA256SUMS"] = factory_delivery.manifest(files)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for filename, data in files.items():
@@ -273,6 +275,8 @@ def request(root, home, action, data):
     if action == "factory.plan":
         return plan
     check(plan["id"] == data.get("id"), "تغيّرت الخطة، راجعها مرة أخرى")
+    if action == "factory.history":
+        return factory_run.history(root, plan)
     if action == "factory.status":
         return factory_run.status(root, plan)
     if action == "factory.build":
@@ -290,6 +294,7 @@ def cli(args):
     parser.add_argument("--project", type=Path, default=Path.cwd())
     mode = parser.add_mutually_exclusive_group()
     parser.add_argument("--parallel", type=int, choices=range(1, 5), default=3)
+    mode.add_argument("--history", action="store_true")
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--agents", action="store_true", help="Output an editable Studio draft")
@@ -320,6 +325,9 @@ def cli(args):
         check(opts.features.is_file() and opts.features.stat().st_size <= 262144, "Expected a small plan file")
         payload = opts.features.read_text()
     routing = {"tokens": opts.tokens} if opts.tokens else {}
+    if opts.history:
+        print(agentc.dump(factory_run.history(root, plan)))
+        return
     if opts.status:
         print(agentc.dump(factory_run.status(root, plan)))
         return

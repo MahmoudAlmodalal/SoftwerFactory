@@ -111,3 +111,34 @@ def session(root, plan):
             raise
         else:
             run.save(status="complete", phase="delivery", finished=time.time())
+        finally:
+            if run.state["status"] in ("complete", "failed"):
+                archive(folder, run.state)
+
+
+def history(root, plan):
+    """Read bounded summaries. The project cannot grant itself approvals by editing them."""
+    folder = location(root, plan) / "history"
+    resolver.check_path(root, folder)
+    if not folder.exists():
+        return []
+    rows = []
+    for path in sorted(folder.glob("*.json"), reverse=True)[:30]:
+        resolver.check_path(root, path)
+        check(path.is_file() and path.stat().st_size <= 8192, "Invalid run summary")
+        item = json.loads(path.read_text())
+        check(isinstance(item, dict) and item.get("id") == plan["id"], "Mismatched history")
+        rows.append(item)
+    return rows
+
+
+def archive(folder, state):
+    path = folder / "history"
+    resolver.check_path(folder, path)
+    path.mkdir(mode=0o700, exist_ok=True)
+    row = {key: state[key] for key in ("id", "run", "status", "phase", "started",
+                                        "finished", "error", "sha256", "total") if key in state}
+    row["retries"] = sum(e["status"] in ("retry", "rebuild") for e in state["events"])
+    row["resumed"] = sum(e["status"] == "resumed" for e in state["events"])
+    name = f"{time.time_ns()}-{row['run']}.json"
+    agentc.put(path / name, agentc.dump(row))

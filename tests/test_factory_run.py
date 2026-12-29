@@ -70,3 +70,7 @@ class Lifecycle(unittest.TestCase):
         self.w.request("factory.build", self.plan)
         self.assertEqual(self.status()["status"], "complete")
         self.assertIn("resumed", [e["status"] for e in self.status()["events"]])
+        rows = self.w.request("factory.history", self.plan)
+        self.assertEqual([row["status"] for row in rows], ["complete", "failed"])
+        self.assertEqual(rows[0]["sha256"], self.status()["sha256"])
+        self.assertGreater(rows[0]["resumed"], 0)
