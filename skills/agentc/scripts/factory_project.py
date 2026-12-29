@@ -2,7 +2,6 @@
 import base64
 import hashlib
 import io
-import json
 import os
 from pathlib import Path
 import shutil
@@ -61,7 +60,7 @@ def prepare(goal, payload=None):
     key = hashlib.sha256(agentc.dump([schema, source, Path(__file__).read_text()]).encode()).hexdigest()[:24]
     features = [
         dict(id=item["id"], title=item["title"], depends=item["depends"],
-             allowed_paths=["tables/" + item["id"] + ".sql"],
+             allowed_paths=["table-" + item["id"] + ".sql"],
              acceptance="اختبر إنشاء السجلات والعلاقات وقيود التكرار")
         for item in schema["entities"]
     ]
@@ -94,8 +93,17 @@ def build(root, plan, source, parallel=3):
                 check(set(item["depends"]) <= statements.keys(), "Unbuilt parent table")
                 return "planned"
             if task["role"] == "Developer":
-                statements[key] = factory_server.ddl({"entities": [item]})
-                return "generated"
+                # Never execute SQL read from the project. Compare it to the
+                # compiler output and replace drift before packaging.
+                statement = factory_server.ddl({"entities": [item]})
+                statements[key] = statement
+                path = run.folder / task["allowed_paths"][0]
+                check(not path.is_symlink(), "Linked SQL file")
+                if path.is_file() and path.stat().st_size == len(statement.encode()) and path.read_bytes() == statement.encode():
+                    return "resumed"
+                state = "repaired" if path.exists() else "generated"
+                agentc.put(path, statement)
+                return state
             with closing(sqlite3.connect(":memory:")) as db:
                 db.execute(statements[key])
                 fields = db.execute("PRAGMA table_info(" + factory_server.table(key) + ")").fetchall()
@@ -105,6 +113,7 @@ def build(root, plan, source, parallel=3):
 
         run.execute(plan["board"]["tasks"], worker, parallel)
         files = dict(source)
+        files.update({"table-" + key + ".sql": statements[key] for key in entities})
         files.update({
             "schema.json": agentc.dump(schema),
             "schema.sql": "".join(statements[key] for key in entities),
@@ -149,9 +158,10 @@ def cli(root, opts):
         check(opts.domain_spec.is_file() and opts.domain_spec.stat().st_size <= 65536, "Invalid schema file")
         payload = opts.domain_spec.read_text()
     elif opts.ollama:
-        from factory_model import _request
+        from factory_model import generate_domain
+        check(not (opts.status or opts.history), "Use --domain-spec schema.json for prior generated designs")
         check(0 < len(opts.goal.strip()) <= 4000, "Expected a project goal")
-        payload = _request(opts.ollama, opts.goal, factory_domain.INSTRUCTION)
+        payload = generate_domain(opts.ollama, opts.goal)
     plan, source = prepare(opts.goal, payload)
     if opts.plan:
         return plan

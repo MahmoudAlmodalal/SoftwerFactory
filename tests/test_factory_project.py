@@ -49,7 +49,11 @@ class Projects(unittest.TestCase):
         folder = Path(result["folder"])
         (folder / "data.sqlite3").write_bytes(b"keep this file private")
         (folder / "app.js").write_text("broken")
-        factory_project.build(self.root, plan, source)
+        (folder / "table-repairs.sql").write_text("broken")
+        repaired = factory_project.build(self.root, plan, source)
+        states = {item["task"]: item["status"] for item in repaired["events"]}
+        self.assertEqual(states["repairs-build"], "repaired")
+        self.assertEqual(states["devices-build"], "resumed")
         self.assertEqual((folder / "data.sqlite3").read_bytes(), b"keep this file private")
         self.assertEqual((folder / "app.js").read_text(), source["app.js"])
         with zipfile.ZipFile(folder / "project.zip") as z:
@@ -61,3 +65,18 @@ class Projects(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "QA"):
                 factory_project.build(self.root, plan, source)
         self.assertFalse(any(self.root.rglob("project.zip")))
+
+    @patch("factory_model._request")
+    def test_model_validation_bounded_retry(self, request):
+        from factory_model import generate_domain
+        sample = (ROOT / "examples" / "factory-domain.json").read_text()
+        request.side_effect = ['{"command":"forbidden"}', sample]
+        result = generate_domain("demo", "ورشة")
+        self.assertEqual(result["entities"][0]["id"], "devices")
+        self.assertEqual(request.call_count, 2)
+        self.assertNotIn("forbidden", request.call_args.args[2])
+        request.reset_mock()
+        request.side_effect = ["bad", "bad"]
+        with self.assertRaises(ValueError):
+            generate_domain("demo", "ورشة")
+        self.assertEqual(request.call_count, 2)

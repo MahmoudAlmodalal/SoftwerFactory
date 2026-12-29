@@ -22,6 +22,9 @@ class Records(unittest.TestCase):
 
     def test_schema(self):
         self.assertEqual(records.ddl(schema), (BASE / "schema.sql").read_text())
+        for entity in schema["entities"]:
+            file = BASE / ("table-" + entity["id"] + ".sql")
+            self.assertEqual(records.ddl({"entities": [entity]}), file.read_text())
 
     def test_roles(self):
         path = "/api/records/" + schema["entities"][0]["id"]

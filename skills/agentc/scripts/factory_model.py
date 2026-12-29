@@ -47,3 +47,19 @@ def generate(model, goal):
 def generate_forms(model, goal):
     import factory_forms
     return factory_forms.recipes(_request(model, goal, factory_forms.INSTRUCTION))
+
+
+def generate_domain(model, goal):
+    """Retry malformed proposals once, without granting code execution or adding context."""
+    import factory_domain
+    instruction = factory_domain.INSTRUCTION
+    for attempt in range(2):
+        proposed = _request(model, goal, instruction)
+        try:
+            return factory_domain.design(goal, proposed)
+        except ValueError as exc:
+            if attempt:
+                raise
+            # Supply only validator feedback. Keep rejected content out of the next request.
+            message = "Malformed JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)[:120]
+            instruction += "\nCorrect the following validation problem in the new design: " + message
