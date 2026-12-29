@@ -15,6 +15,60 @@ def edge(source, target, on="success", **options):
 
 
 class WorkflowTest(unittest.TestCase):
+    def test_group_fanout_respects_the_256_step_simulation_limit(self):
+        wide = {"nodes": [node(f"task{i}") for i in range(129)]}
+        with self.assertRaisesRegex(ValueError, "256 steps"):
+            workflow.compile_graph(
+                {
+                    "nodes": [
+                        node("a", "group", graph=wide),
+                        node("b", "group", graph=wide),
+                    ],
+                    "edges": [edge("a", "b")],
+                }
+            )
+
+    def test_nested_conditions_resolve_local_outputs_and_external_facts(self):
+        local = {"field": "compute.report.ok", "value": True}
+        external = {"field": "project.enabled", "value": True}
+        check = {
+            "nodes": [
+                node("compute", "code"),
+                node("pass", "condition", when=local),
+                node("enabled", "condition", when=external),
+            ],
+            "edges": [edge("compute", "pass"), edge("pass", "enabled", "yes")],
+        }
+        group = {"nodes": [node("inner", "group", graph=check)]}
+        graph = workflow.compile_graph(
+            {
+                "nodes": [
+                    node("choose", "condition", when=external),
+                    node("first", "group", graph=group),
+                    node("second", "group", graph=group),
+                ],
+                "edges": [
+                    edge("choose", "first", "yes"),
+                    edge("choose", "second", "no"),
+                ],
+            }
+        )
+        states = {"choose": {"status": "success"}}
+        self.assertEqual(
+            workflow.advance(graph, states, {})["ready"], ["first--inner--compute"]
+        )
+        facts = {
+            "first--inner--compute": {"report": {"ok": True}},
+            "project": {"enabled": True},
+        }
+        conditions = {
+            n["id"]: n["when"] for n in graph["nodes"] if n["kind"] == "condition"
+        }
+        self.assertTrue(workflow.evaluate(conditions["first--inner--pass"], facts))
+        self.assertFalse(workflow.evaluate(conditions["second--inner--pass"], facts))
+        self.assertTrue(workflow.evaluate(conditions["first--inner--enabled"], facts))
+        self.assertEqual(local["field"], "compute.report.ok")
+
     def test_repair_paths_get_bounded_attempts_without_overriding_explicit_limits(self):
         graph = workflow.compile_graph(
             {

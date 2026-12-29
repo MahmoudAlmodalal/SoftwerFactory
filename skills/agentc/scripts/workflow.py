@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from graphlib import TopologicalSorter
 
+MAX_STEPS = 256
 KINDS = (
     "agent",
     "approval",
@@ -96,6 +97,8 @@ def _compile(graph, depth):
         raise ValueError("Expected nonempty workflow nodes")
     if not isinstance(graph.get("edges", []), list):
         raise ValueError("Expected an edge list")  # noqa: TRY004 - invalid workflow document
+    if len(graph["nodes"]) > MAX_STEPS:
+        raise ValueError(f"Workflow exceeds {MAX_STEPS} steps")
     nodes = {}
     for node in graph["nodes"]:
         name = _validate_node(node)
@@ -142,6 +145,7 @@ def _compile(graph, depth):
 
 def _expand_groups(graph, nodes, edges, depth):
     flat, links, entries, exits = [], [], {}, {}
+    size = len(nodes)
     for node in nodes:
         name = node["id"]
         if node["kind"] != "group":
@@ -149,8 +153,19 @@ def _expand_groups(graph, nodes, edges, depth):
             entries[name] = exits[name] = [name]
             continue
         group = _compile(node.get("graph"), depth + 1)
+        # Enforce the simulation limit before multiplying group exits by entries.
+        size += len(group["nodes"]) - 1
+        if size > MAX_STEPS:
+            raise ValueError(f"Workflow exceeds {MAX_STEPS} steps")
         ids = {n["id"]: f"{name}--{n['id']}" for n in group["nodes"]}
-        flat.extend({**n, "id": ids[n["id"]]} for n in group["nodes"])
+        for step in group["nodes"]:
+            child = {**step, "id": ids[step["id"]]}
+            if step["kind"] == "condition":
+                when = step["when"]
+                key, dot, rest = when["field"].partition(".")
+                if key in ids:
+                    child["when"] = {**when, "field": ids[key] + dot + rest}
+            flat.append(child)
         sources, targets = set(), set()
         for link in group["edges"]:
             source, target = link["source"], link["target"]
