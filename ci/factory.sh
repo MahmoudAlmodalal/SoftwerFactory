@@ -16,9 +16,9 @@ test -x studio/node_modules/.bin/prettier || {
 
 echo 'Checking source files'
 studio/node_modules/.bin/prettier --check \
-  studio/factory.tsx studio/factory.test.cjs studio/chat-home.tsx studio/chat-home.css \
+  studio/factory.tsx studio/factory.test.cjs studio/fullstack.test.cjs studio/records.test.cjs studio/chat-home.tsx studio/chat-home.css \
   skills/agentc/scripts/factory_*.js
-for file in studio/factory.test.cjs skills/agentc/scripts/factory_*.js; do
+for file in studio/factory.test.cjs studio/fullstack.test.cjs studio/records.test.cjs skills/agentc/scripts/factory_*.js; do
   node --check "$file"
 done
 
@@ -50,3 +50,6 @@ echo 'Running factory regression tests'
 python3 -m unittest discover -s tests -p 'test_factory*.py' -v
 echo 'Exercising Studio and its downloaded app in Chromium'
 timeout 90s node studio/factory.test.cjs
+echo 'Exercising Studio database generation, download and the deployed local school service'
+timeout 90s node studio/fullstack.test.cjs
+timeout 90s node studio/records.test.cjs
