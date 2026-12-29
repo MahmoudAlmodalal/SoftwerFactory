@@ -569,8 +569,8 @@ export function Board() {
               </summary>
               <p>
                 {t(
-                  "يُطلب تشغيل كل إصدار مرة واحدة لكل انتقال ومصدر على هذه البطاقة وفق الأذونات. احفظ اللوحة وسير العمل أولاً.",
-                  "Each transition and source can request this workflow revision once per card under the current permissions. Save the board and workflow first.",
+                  "لكل انتقال على البطاقة طلب تشغيل واحد لنفس النسخة عبر المصدرين. احفظ اللوحة وسير العمل أولاً.",
+                  "Each transition can request this workflow revision once per card across both sources. Save the board and workflow first.",
                 )}
               </p>
               <div className="line">

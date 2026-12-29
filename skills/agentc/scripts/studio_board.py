@@ -165,7 +165,7 @@ def _binding(root, home, data, card):
     return vault / ("board-link-" + fingerprint(card["id"])), fingerprint(scope)
 
 
-def _transition(root, home, data, result, source):
+def _transition(root, home, data, result):
     if result.get("trigger") != "auto":
         return result
     result["trigger"] = "preview"
@@ -189,7 +189,8 @@ def _transition(root, home, data, result, source):
         return result
     # Claim before dispatch. A lost response must not spend another budget.
     destination = _index(result["board"]["cards"])[card["id"]]["column"]
-    transition = [card["id"], source, card["column"], destination, studio["workflow"]]
+    # Both sources share the claim, even when the first response was lost.
+    transition = [card["id"], card["column"], destination, studio["workflow"]]
     marker = path.parent / ("board-dispatch-" + fingerprint(transition))
     before = studio_run.request(root, home, "run.list", {})
     try:
@@ -238,13 +239,13 @@ def request(root, home, action, data, *, github=None):
         return {"pinned": action == "board.pin"}
     if action in ("board.sync", "board.apply"):
         result = _sync(root, home, board, card, data, action, github)
-        return _transition(root, home, data, result, "github")
+        return _transition(root, home, data, result)
     if action == "board.move":
         result = {
             "board": board,
             "trigger": _move(board, card, data["column"], "local"),
         }
-        return _transition(root, home, data, result, "local")
+        return _transition(root, home, data, result)
     if action == "board.preview":
         from studio_api import Workspace
 

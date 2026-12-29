@@ -181,6 +181,42 @@ class Board(unittest.TestCase):
         second = self.call("move", id="b", column="review", saved=saved)
         self.assertNotEqual(second["run"]["id"], first["id"])
 
+    def test_github_echo_of_a_local_move_cannot_launch_another_run(self):
+        import json
+
+        import studio_permissions
+        import studio_run
+
+        saved, workflow = self.automatic_board()
+        saved["studio"]["github"] = {"enabled": True, "repo": "org/demo"}
+        self.board["columns"][0]["status"] = "Todo"
+        self.board["columns"][1].update(github="auto", status="Review")
+        self.board["cards"][1].update(issue=7, item="PVTI_1")
+        self.board["levels"] = ["task"]
+        (self.root / ".agentc/discovery/answers.json").write_text(json.dumps(saved))
+        self.call("pin", id="a", saved=saved, workflow=workflow)
+        run = self.call("move", id="a", column="review", saved=saved)["run"]
+        studio_run.request(self.root, self.home, "run.stop", {"id": run["id"]})
+        studio_permissions.request(
+            self.root,
+            self.home,
+            "permission.policy",
+            {"rules": {"github.board": "auto"}},
+        )
+        remote = Issue()
+        args = {"id": "a", "board": self.board, "saved": saved}
+        review = studio_board.request(
+            self.root, self.home, "board.sync", args, github=remote
+        )["review"]
+        args.update(review=review, choices={"title": "remote", "column": "remote"})
+        echo = studio_board.request(
+            self.root, self.home, "board.apply", args, github=remote
+        )
+        self.assertTrue(echo.get("duplicate"))
+        self.assertEqual(
+            len(studio_run.request(self.root, self.home, "run.list", {})), 1
+        )
+
     def test_parent_preview_proposes_unique_leaves_in_dependency_order(self):
         doc = {
             "mode": "feature",
