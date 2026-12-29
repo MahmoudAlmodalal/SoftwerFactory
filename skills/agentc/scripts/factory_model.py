@@ -14,14 +14,14 @@ Use only real dependencies, no cycles. Omit integration (added by the coordinato
 Never include commands, credentials, tool names or permissions."""
 
 
-def generate(model, goal):
+def _request(model, goal, instruction):
     check(isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}", model),
           "Invalid model name")
     check(not re.search(r"[:/-]cloud(?:$|[-:])", model, re.I), "Choose a locally installed model")
     # No project files, inherited proxy settings, redirects or secrets.
     client = HTTPConnection("127.0.0.1", 11434, timeout=90)
     try:
-        request = {"model": model, "system": INSTRUCTION, "prompt": goal,
+        request = {"model": model, "system": instruction, "prompt": goal,
                    "format": "json", "stream": False,
                    "options": {"temperature": 0, "num_predict": 4096}}
         client.request("POST", "/api/generate", json.dumps(request).encode(),
@@ -34,8 +34,16 @@ def generate(model, goal):
         check(isinstance(result, dict) and result.get("done") is True
               and result.get("done_reason") != "length" and isinstance(result.get("response"), str),
               "Incomplete model response")
-        return validate_plan(result["response"])
+        return result["response"]
     except (HTTPException, OSError, RecursionError) as exc:
         raise ValueError("Local Ollama planner unavailable or response invalid") from exc
     finally:
         client.close()
+
+def generate(model, goal):
+    return validate_plan(_request(model, goal, INSTRUCTION))
+
+
+def generate_forms(model, goal):
+    import factory_forms
+    return factory_forms.recipes(_request(model, goal, factory_forms.INSTRUCTION))

@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 
 import agentc
+import factory_forms
 import factory_delivery
 import factory_capabilities
 import factory_planner
@@ -40,15 +41,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def sources():
-    return {key: (HERE / ("factory_" + key)).read_text() for key in ASSETS}
+def sources(forms=None):
+    assets = {key: (HERE / ("factory_" + key)).read_text() for key in ASSETS}
+    if forms is not None:
+        assets["skills.json"] = agentc.dump(factory_forms.recipes(forms))
+    return assets
 
 
 def plan_goal(goal, assets):
     check(isinstance(goal, str) and 0 < len(goal.strip()) <= 4000, "اكتب وصفاً للمشروع")
     goal = goal.strip()
     catalog = json.loads(assets["skills.json"])
-    text = factory_planner.positive_intent(goal)
+    text = goal if all(k.startswith("custom-") for k in catalog) else factory_planner.positive_intent(goal)
     selected = {}
 
     def include(key):
@@ -230,6 +234,11 @@ def _execute(root, plan, assets, run, parallel):
         "plan.json": agentc.dump(plan), "tools.lock": agentc.dump(pins),
         "checks.json": agentc.dump(events),
     }
+    if all(key.startswith("custom-") for key in models):
+        files["forms.json"] = agentc.dump({"forms": [
+            {k: v for k, v in recipe.items() if k in ("fields", "title", "unique", "sum")}
+            for recipe in catalog.values()
+        ]})
     files.update(factory_delivery.extra_files(plan, models, events, pins))
     files["SHA256SUMS"] = factory_delivery.manifest(files)
     buffer = io.BytesIO()
@@ -301,7 +310,8 @@ def projection(proposal):
 
 
 def request(root, home, action, data):
-    assets = sources()
+    check(action != "factory.agents" or data.get("forms") is None, "Custom forms are for offline builds")
+    assets = sources(data.get("forms"))
     plan = plan_goal(data.get("goal"), assets)
     if action == "factory.plan":
         return plan
@@ -333,6 +343,8 @@ def cli(args):
     parser.add_argument("--tokens", type=int, help="Total agent token ceiling")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--ollama", metavar="MODEL", help="Plan with an installed local model")
+    source.add_argument("--forms", type=Path, help="Compile a validated JSON form specification")
+    source.add_argument("--generate-forms", metavar="MODEL", help="Design forms with a local Ollama model")
     source.add_argument("--features", type=Path, help="Import and validate a model-produced feature plan")
     parser.add_argument("--mcp-spec", type=Path, help="Preview a selected external server setup")
     parser.add_argument("--approve-mcp", help="Digest of the reviewed setup")
@@ -345,8 +357,18 @@ def cli(args):
           "Planning options require --agents")
     check(opts.tokens is None or opts.tokens > 0, "Expected a positive token ceiling")
     check(not opts.mcp_spec or opts.mode != "local", "External servers disabled in local mode")
+    check(not opts.agents or not (opts.forms or opts.generate_forms), "Use --forms outside --agents")
+    check(not opts.generate_forms or not (opts.history or opts.status), "Use --forms to inspect saved definitions")
     root = opts.project.resolve(strict=True)
-    assets = sources()
+    if opts.forms:
+        check(opts.forms.is_file() and opts.forms.stat().st_size <= 65536, "Expected a small forms file")
+        assets = sources(opts.forms.read_text())
+    else:
+        assets = sources()
+    if opts.generate_forms:
+        from factory_model import generate_forms
+        check(0 < len(opts.goal.strip()) <= 4000, "Describe your project")
+        assets["skills.json"] = agentc.dump(generate_forms(opts.generate_forms, opts.goal.strip()))
     plan = plan_goal(opts.goal, assets)
     payload = None
     if opts.ollama:

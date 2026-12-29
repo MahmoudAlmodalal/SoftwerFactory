@@ -18,10 +18,13 @@ for (const m of models) {
       toggle(rows[0]);
       assert.ok(!rows[0].done);
     }
-    if (m.fields.some((f) => f.type === "number")) {
-      assert.ok(add(m, rows, ["other", "-1"]));
-      assert.equal(total(rows), "12.50");
-    }
+    m.fields.forEach((field, column) => {
+      if (field.type !== "number") return;
+      const invalid = [...values];
+      invalid[column] = "-1";
+      assert.ok(add(m, rows, invalid));
+      assert.equal(total(rows, column), "12.50");
+    });
     rows.pop();
     assert.equal(add(m, rows, values), "");
   } else if (m.operation === "cart") {

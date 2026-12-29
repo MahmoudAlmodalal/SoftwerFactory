@@ -90,3 +90,19 @@ class AgentPlan(unittest.TestCase):
         with self.assertRaises(ValueError):
             factory_model.generate("example:cloud", self.goal)
         connect.assert_not_called()
+
+    def test_custom_form_builds_and_round_trips(self):
+        forms = {"forms": [{"title": "المشتريات", "fields": [["السعر", "number"],
+                           ["الصنف", "text"], ["العدد", "number"]], "sum": 0, "unique": [1]}]}
+        data = {"goal": "سجل المشتريات", "forms": forms}
+        plan = self.workspace.request("factory.plan", data)
+        self.assertEqual(len(plan["board"]["features"]), 1)
+        data["id"] = plan["id"]
+        result = self.workspace.request("factory.build", data)
+        output = Path(result["folder"])
+        self.assertEqual(forms, json.loads((output / "forms.json").read_text()))
+        self.assertIn("forms.json", (output / "SHA256SUMS").read_text())
+        self.assertEqual(self.workspace.request("factory.status", data)["status"], "complete")
+        forms["forms"][0]["title"] = "الطلبات"
+        with self.assertRaises(ValueError):
+            self.workspace.request("factory.build", data)

@@ -93,7 +93,7 @@ function render() {
       line.append(button(m.action || "حذف", () => rows.splice(i, 1)));
       section.append(line);
     });
-    if (m.sum || m.operation === "cart")
+    if (m.sum !== undefined || m.operation === "cart")
       section.append(el("b", "المجموع · " + total(rows, m.sum)));
     if (m.operation === "checkout") {
       const confirm = button("تأكيد تجريبي بدون دفع", () => checkout(db));
