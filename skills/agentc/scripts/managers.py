@@ -11,6 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import subscription
+
 try:
     import tomllib
 except ImportError:
@@ -24,6 +26,7 @@ TOOL_CONFIGS = {
     "claude": ".claude.json",
     "gemini": ".gemini/settings.json",
     "opencode": ".config/opencode/opencode.json",
+    "agy": ".gemini/antigravity-cli/settings.json",
 }
 TOOLS = tuple(TOOL_CONFIGS)
 SERVERS = {
@@ -40,10 +43,16 @@ def team(plan, prefs, home=None):
     allowed = prefs.get("allowed", list(TOOLS))
     if not isinstance(allowed, list) or any(x not in TOOLS for x in allowed):
         raise ValueError("Invalid routing allowlist")
+    models = prefs.get("models", {})
+    if not isinstance(models, dict) or set(models) - set(allowed).intersection(subscription.COMMANDS):
+        raise ValueError("Expected models for allowed agents")
+    for host, model in models.items():
+        subscription.command(host, model)
     unavailable = prefs.get("unavailable", [])
     if not isinstance(unavailable, list) or any(x not in TOOLS for x in unavailable):
         raise ValueError("Invalid unavailable tools")
-    pool = [x for x in dict.fromkeys(allowed) if x in detected and x not in unavailable]
+    pool = [x for x in dict.fromkeys(allowed) if x in detected and x not in unavailable
+            and (x not in ("agy", "opencode") or models.get(x))]
     scores = prefs.get("scores", {})
     if not isinstance(scores, dict) or any(
         k not in TOOLS or type(v) not in (int, float) or not 0 <= v <= 100
@@ -99,6 +108,7 @@ def team(plan, prefs, home=None):
             for name, path in TOOL_CONFIGS.items()
         },
         "ranked": pool,
+        "models": models,
         "blocked": not pool,
         "roles": members,
         "token_limit": budget,
@@ -117,6 +127,8 @@ def assign(work):
     for i, t in enumerate(sorted(tasks, key=lambda item: item["id"])):
         role = roles[t["role"]]
         t["tool"] = role["tool"]
+        if role["tool"] in team_plan.get("models", {}):
+            t["model"] = team_plan["models"][role["tool"]]
         t["session"] = role["session"]
         t["token_ceiling"] = (
             budget // len(tasks) + int(i < budget % len(tasks)) if budget else None
@@ -135,17 +147,22 @@ def fallback(task, team_plan, accounts):
         account = accounts.get(tool, {})
         if (
             tool in TOOLS
+            and (tool not in ("agy", "opencode") or team_plan.get("models", {}).get(tool))
             and tool not in exhausted
-            and account.get("auth") == "subscription"
+            and account.get("auth") == subscription.billing(tool)
             and account.get("confirmed") is True
             and account.get("available") is True
         ):
-            return {
+            updated = {
                 **task,
                 "tool": tool,
                 "exhausted": exhausted,
                 "tokens_remaining": ceiling - used,
             }
+            updated.pop("model", None)
+            if tool in team_plan.get("models", {}):
+                updated["model"] = team_plan["models"][tool]
+            return updated
     raise PermissionError("No approved subscription fallback available")
 
 

@@ -378,7 +378,9 @@ def save(out, plan, work, previous, notes):
             "# الفريق المقترح",
             "",
             *[
-                f"- {r['role']} · {r['tool'] or 'غير متوفر'} · {r['session']} · {', '.join(r['skills'])}"
+                f"- {r['role']} · {r['tool'] or 'غير متوفر'}"
+                + (f" ({work['team']['models'][r['tool']]})" if r["tool"] in work["team"].get("models", {}) else "")
+                + f" · {r['session']} · {', '.join(r['skills'])}"
                 for r in work["team"]["roles"]
             ],
             "",

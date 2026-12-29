@@ -60,10 +60,14 @@ def from_backlog(backlog, *, plan_id, budget, parallel, attempts, views=None):
         if row.get("blockers") or not row.get("acceptance"):
             raise ValueError("Resolve planning blockers before dispatch")
         deps = features[row["feature"]]["depends"]
+        choices = [a.copy() for a in attempts[row["id"]]]
+        for attempt in choices:
+            if row.get("model") and attempt["worker"] == row["tool"]:
+                attempt.setdefault("model", row["model"])
         tasks.append(dict(
             row, scope=row["allowed_paths"], paths=row["allowed_paths"],
             views=row.get("views") or views, budget=row["token_ceiling"],
-            depends=[dep + "-build" for dep in deps], attempts=attempts[row["id"]],
+            depends=[dep + "-build" for dep in deps], attempts=choices,
         ))
     plan = dict(id=plan_id, tasks=tasks, budget=budget, parallel=parallel)
     validate(plan)
@@ -120,6 +124,7 @@ def validate(plan):
             if not isinstance(host, str) or not host.strip():
                 raise ValueError("Expected worker")
             if proposal:
+                subscription.command(host, a.get("model"))
                 if code is not None or t["paths"] != t["allowed_paths"]:
                     raise ValueError("Subscription hosts only propose scoped diffs")
             elif not isinstance(code, str) or not code.strip():
@@ -198,7 +203,7 @@ def propose(task, attempt, work, runner, active_skills, project):
         contract["acceptance"] = json.dumps(contract["acceptance"], ensure_ascii=False)
     return subscription.execute(contract, context, instructions,
                                 project_remaining=attempt["cost"], runner=runner,
-                                retry=attempt.get("retry_context"))
+                                retry=attempt.get("retry_context"), model=attempt.get("model"))
 
 
 def execute(gate, project, head, task, attempt, base, control, dependencies,
@@ -363,7 +368,7 @@ def select_host(broker, row, task):
     while len(row["history"]) < len(choices):
         n = len(row["history"])
         attempt = choices[n]
-        reason = broker.preflight(attempt["worker"], attempt["cost"])
+        reason = broker.preflight(attempt["worker"], attempt["cost"], attempt.get("model"))
         if reason == "ready":
             return {"allowed": True}
         if reason != "exhausted" or n + 1 == len(choices):

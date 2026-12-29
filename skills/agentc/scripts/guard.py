@@ -13,21 +13,21 @@ import time
 from pathlib import Path
 
 from broker import Proof
-from subscription import COMMANDS, _response
+from subscription import COMMANDS, _response, command
 from subscription_runner import _invoke
 
 
-def _scope(host, target, tokens):
+def _scope(host, target, tokens, model=None):
     if host not in COMMANDS or type(tokens) is not int or tokens < 1:
         raise PermissionError("Unsupported subscription scope")
     return dict(host=host, account=target.account, binary=str(target.binary),
                 sha256=target.sha256, profile=str(target.profile), tokens=tokens,
-                argv=list(COMMANDS[host]))
+                argv=list(command(host, model)))
 
 
 def _job(lease):
     r = lease.request
-    return dict(_scope(r.host, r.target, r.tokens), id=lease.identifier, task=r.task,
+    return dict(_scope(r.host, r.target, r.tokens, r.model), id=lease.identifier, task=r.task,
                 revision=r.revision, attempt=r.attempt, prompt_sha256=r.prompt_sha256)
 
 
@@ -39,19 +39,26 @@ class LocalGuard:
     See docs/guard.md for the versioned protocol.
     """
 
-    def __init__(self, executable, sha256):
+    def __init__(self, executable, sha256, *, gateway_dir=None):
         path = Path(executable)
         if (path != path.resolve() or not re.fullmatch("[0-9a-f]{64}", sha256)):
             raise ValueError("Expected an absolute backend path and SHA-256 pin")
         self._path = path
         self._pin = sha256
+        self._gateway_dir = None
+        if gateway_dir is not None:
+            directory = Path(gateway_dir)
+            if directory != directory.resolve(strict=True) or not directory.is_dir():
+                raise ValueError("Expected an absolute private gateway directory")
+            self._gateway_dir = str(directory)
         self._pending = threading.local()
 
     @property
     def binding(self):
-        return hashlib.sha256(json.dumps(
-            ["agentc.guard.v1", str(self._path), self._pin]
-        ).encode()).hexdigest()
+        pins = ["agentc.guard.v1", str(self._path), self._pin]
+        if self._gateway_dir is not None:
+            pins.append(self._gateway_dir)
+        return hashlib.sha256(json.dumps(pins).encode()).hexdigest()
 
     def _call(self, action, scope, *, timeout=2, limit=16384, **params):
         deadline = time.monotonic() + timeout
@@ -80,6 +87,9 @@ class LocalGuard:
                 raise PermissionError("Guard backend unavailable or changed")
             backend.chmod(0o500)
             env = dict(HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8", PATH="/usr/bin:/bin")
+            if self._gateway_dir is not None:
+                env["AGENTC_GATEWAY_DIR"] = self._gateway_dir
+                env["AGENTC_COORDINATOR_PID"] = str(os.getpid())
             try:
                 raw = _invoke([backend], work, env, payload, deadline, limit)
                 reply = json.loads(raw)
@@ -90,8 +100,8 @@ class LocalGuard:
             raise PermissionError("Guard response does not match request")
         return reply
 
-    def inspect(self, host, target, tokens):
-        reply = self._call("inspect", _scope(host, target, tokens))
+    def inspect(self, host, target, tokens, model=None):
+        reply = self._call("inspect", _scope(host, target, tokens, model))
         return Proof(*(reply.get(key) for key in (
             "account", "auth", "confirmed", "available", "bounded", "isolated"
         )))

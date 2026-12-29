@@ -12,7 +12,7 @@ import runtime
 from broker import LocalBroker, _arabic
 from guard import LocalGuard
 from policy import Policy
-from subscription import COMMANDS, ambiguous_billing
+from subscription import COMMANDS, ambiguous_billing, command
 from subscription_runner import Host
 
 
@@ -34,6 +34,8 @@ def configured(policy, project, actor, plan, revision):
         hosts[name] = Host(**dict(data, binary=Path(data["binary"]), profile=Path(data["profile"])))
     project = Path(project).resolve(strict=True)
     paths = [Path(config["guard"]["executable"])]
+    if "gateway_dir" in config["guard"]:
+        paths.append(Path(config["guard"]["gateway_dir"]))
     for host in hosts.values():
         paths.extend((host.binary, host.profile))
     if any(not p.is_absolute() or p.resolve() != p or p.is_relative_to(project) for p in paths):
@@ -68,11 +70,11 @@ def status(broker=None):
                     ambiguous_billing=ambiguous_billing())
     if ambiguous_billing():
         return dict(ready=False, reason="ambiguous_billing", hosts=hosts)
-    scopes = {(a["worker"], a["cost"]) for task in broker.tasks.values()
+    scopes = {(a["worker"], a["cost"], a.get("model")) for task in broker.tasks.values()
               for a in task["attempts"][:3]}
-    for name, tokens in sorted(scopes):
-        reason = broker.preflight(name, tokens)
-        hosts[name]["checks"].append(dict(ceiling=tokens, reason=reason))
+    for name, tokens, model in sorted(scopes, key=lambda row: (row[0], row[1], row[2] or "")):
+        reason = broker.preflight(name, tokens, model)
+        hosts[name]["checks"].append(dict(ceiling=tokens, model=model, reason=reason))
     return dict(ready=all(check["reason"] == "ready" for h in hosts.values()
                           for check in h["checks"]),
                 hosts=hosts, budget=broker.status()["budget"])
@@ -109,27 +111,85 @@ def _dispatch(args, broker):
     return report
 
 
+def agent_choice(value):
+    name, _, model = value.partition(":")
+    if name == "antigravity":
+        name = "agy"
+    if name not in COMMANDS:
+        raise argparse.ArgumentTypeError("Choose agy, opencode, codex or claude")
+    try:
+        command(name, model or None)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Use HOST:MODEL with a supported model") from exc
+    return name, model or None
+
+
+def select(args):
+    plan = json.loads(args.manifest.read_text())
+    tasks = runtime.validate(plan)
+    task = tasks[args.task]
+    attempts = task["attempts"]
+    if (not 1 <= len(args.agent) <= min(3, len(attempts))
+            or len(set(args.agent)) != len(args.agent)
+            or attempts[0]["worker"] not in COMMANDS):
+        raise ValueError("Expected distinct hosts within the existing attempt budget")
+    selected = []
+    for (host, model), old in zip(args.agent, attempts):
+        attempt = dict(old, worker=host)
+        attempt.pop("model", None)
+        if model is not None:
+            attempt["model"] = model
+        selected.append(attempt)
+    task["attempts"] = selected
+    task["tool"] = selected[0]["worker"]
+    task.pop("model", None)
+    if "model" in selected[0]:
+        task["model"] = selected[0]["model"]
+    runtime.validate(plan)
+    with os.fdopen(os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                   "w", encoding="utf-8") as out:
+        json.dump(plan, out, ensure_ascii=False, indent=2)
+        out.write("\n")
+    return dict(state="pending", task=args.task, reason="approval_required",
+                attempts=[{k: a[k] for k in ("worker", "model", "cost", "review_cost") if k in a}
+                          for a in selected])
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="agentc")
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("hosts", "run", "resume"):
-        command = commands.add_parser(name)
-        if name == "hosts":
-            command.add_argument("report", choices=("status",))
+    hosts = commands.add_parser("hosts").add_subparsers(dest="report", required=True)
+    probe = hosts.add_parser("probe", help="Send a fixed synthetic request only")
+    probe.add_argument("--agent", required=True, type=agent_choice, metavar="HOST:MODEL")
+    probe.add_argument("--json", action="store_true")
+    choose = hosts.add_parser("select", help="Write a new plan without approving or running it")
+    choose.add_argument("--manifest", type=Path, required=True)
+    choose.add_argument("--output", type=Path, required=True)
+    choose.add_argument("--task", required=True)
+    choose.add_argument("--agent", type=agent_choice, action="append", required=True,
+                        help="HOST[:MODEL], repeat in priority order within existing attempts")
+    choose.add_argument("--json", action="store_true")
+    for name in ("status", "run", "resume"):
+        cmd = hosts.add_parser(name) if name == "status" else commands.add_parser(name)
         for option in ("project", "manifest", "store", "actor"):
-            command.add_argument("--" + option, required=name != "hosts",
-                                 type=str if option == "actor" else Path)
-        command.add_argument("--json", action="store_true")
+            cmd.add_argument("--" + option, required=name != "status",
+                             type=str if option == "actor" else Path)
+        cmd.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        if args.action == "hosts":
+        if args.action == "hosts" and args.report == "probe":
+            from host_probe import probe as check_host
+            report = check_host(*args.agent)
+        elif args.action == "hosts" and args.report == "select":
+            report = select(args)
+        elif args.action == "hosts":
             scope = [args.project, args.manifest, args.store, args.actor]
             if any(scope) and not all(scope):
                 raise ValueError("Incomplete scope")
             report = status(_approved(args) if all(scope) else None)
         else:
             report = _dispatch(args, _approved(args))
-        code = 0 if report.get("state") in (None, "review", "passed") else 1
+        code = 0 if report.get("state") in (None, "review", "passed", "pending") else 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError,
             RecursionError, sqlite3.Error, subprocess.SubprocessError):
         report = dict(state="blocked", reason="invalid_scope_or_approval")

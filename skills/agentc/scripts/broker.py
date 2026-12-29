@@ -14,7 +14,7 @@ from pathlib import Path
 import quality
 from design_gate import DecisionStore, fingerprint
 from policy import Policy, _reference
-from subscription import COMMANDS
+from subscription import COMMANDS, billing
 from subscription_runner import Lease, SubscriptionRunner, _verify
 
 
@@ -185,7 +185,7 @@ class LocalBroker:
         with _ledger(self.policy) as db:
             return all(self._authorized(db, task) for task in self.tasks.values())
 
-    def preflight(self, host, tokens):
+    def preflight(self, host, tokens, model=None):
         target = self.hosts.get(host)
         reason = "missing_host"
         if target and host in COMMANDS:
@@ -193,9 +193,10 @@ class LocalBroker:
                 _verify(target)
                 reason = "missing_enforcement"
                 if self.guard is not None:
-                    proof = self.guard.inspect(host, target, tokens)
+                    options = {} if model is None else {"model": model}
+                    proof = self.guard.inspect(host, target, tokens, **options)
                     if (not isinstance(proof, Proof) or proof.account != target.account
-                            or proof.auth != "subscription" or proof.confirmed is not True):
+                            or proof.auth != billing(host) or proof.confirmed is not True):
                         reason = "unverified_account"
                     elif proof.isolated is not True:
                         reason = "missing_isolation"
@@ -223,13 +224,14 @@ class LocalBroker:
                 or not re.fullmatch("[0-9a-f]{64}", request.prompt_sha256)):
             raise PermissionError("Unapproved request")
         attempt = task["attempts"][n - 1]
-        if request.host != attempt["worker"] or request.tokens != attempt["cost"]:
+        if (request.host != attempt["worker"] or request.tokens != attempt["cost"]
+                or request.model != attempt.get("model")):
             raise PermissionError("Wrong host or cap")
         return task, attempt.get("review_cost", 0)
 
     def reserve(self, request):
         task, review = self._attempt(request)
-        reason = self.preflight(request.host, request.tokens)
+        reason = self.preflight(request.host, request.tokens, request.model)
         if reason != "ready":
             raise PermissionError(reason)
         key = secrets.token_hex(16)
@@ -260,13 +262,13 @@ class LocalBroker:
             except sqlite3.IntegrityError as exc:
                 raise PermissionError("Attempt already recorded") from exc
             _event(db, key, "reserved")
-        return Lease(request, key, "subscription", approved=True, confirmed=True,
+        return Lease(request, key, billing(request.host), approved=True, confirmed=True,
                      available=True, bounded=True, isolated=True)
 
     def consume(self, lease):
         request = lease.request
         task, _ = self._attempt(request)
-        if self.preflight(request.host, request.tokens) != "ready":
+        if self.preflight(request.host, request.tokens, request.model) != "ready":
             return False
         with _ledger(self.policy) as db:
             row = db.execute("SELECT * FROM leases WHERE id=? AND state='reserved'",
@@ -377,6 +379,11 @@ class LocalBroker:
 
 
 _LABELS = {
+    "model": "النموذج", "mode": "النمط", "probe": "تجربة اتصال ببيانات وهمية",
+    "attempts": "المحاولات", "cost": "سقف التنفيذ", "review_cost": "سقف المراجعة",
+    "worker": "الوكيل", "tokens": "الرموز", "host_failed": "تعذر تشغيل الوكيل",
+    "patch": "التعديل التجريبي",
+    "unexpected_response": "لم يمكن التحقق من النتيجة", "timeout": "انتهت المهلة",
     "ambiguous_billing": "احتمال فوترة خارج الاشتراك",
     "hosts": "المضيفون", "checks": "الفحوص", "used": "المستخدم والمحجوز",
     "sha256": "بصمة التعديل", "approval_required": "الموافقة مطلوبة",

@@ -24,6 +24,10 @@ python3 skills/agentc/scripts/agentc.py --project . --interview
 |---|---|
 | `./agentc doctor` | فحص المتطلبات والأدوات وحالة أدلة التأهيل |
 | `./agentc hosts status` | [حالة المضيفين وضمانات التنفيذ](docs/subscriptions.md) |
+| `./agentc guard rehearse` | اختبار محلي للحارس وعزل العامل ومنع تكرار التنفيذ دون استخدام اشتراك |
+| `./agentc --clean-billing hosts status` | فحص من عملية جديدة بدون توريث مفاتيح API أو عناوين المزوّدين |
+| `./agentc hosts probe` | تجربة خارجية اختيارية ببيانات وهمية على Antigravity أو OpenCode |
+| `./agentc hosts select` | اختيار وكيل وموديل لمهمة وكتابة خطة جديدة للمراجعة |
 | `./agentc run` و`./agentc resume` | [خطة معتمدة ونقطة استئناف](docs/subscriptions.md) |
 | `./agentc github status` | [سجل المهام المحلية أو قراءة حيّة مأذونة](docs/tracker.md) |
 | `./agentc quality verify` | [فحص مرشّح محلي دون ترخيص الدمج](docs/quality.md) |
@@ -31,6 +35,19 @@ python3 skills/agentc/scripts/agentc.py --project . --interview
 | `./agentc qualify` و`./agentc release status` | [فحص الحزمة والأدلة الموقّعة](docs/qualification.md) |
 
 استخدم `--help` بعد الأمر لمراجعة خياراته. راجع [النموذجين التجريبيين](examples/pilots/README.md) و[سجل قبول المهام](docs/coverage.md). يشمل الدعم الحالي نشر المواقع الثابتة في بيئة الاختبار. تحتاج خدمات الخادم والتطبيقات الأصلية إلى موصلات نشر منفصلة.
+
+## اختيار الوكلاء
+
+استخدم `--agent` مرة أو أكثر حسب الأولوية. يحفظ المثال التالي تفضيلات التخطيط
+للمشروع الحالي فقط، ولا يرسل أي مهام. استبدل `--save` بالخيار `--preview-plan`
+لمعاينة توزيع الأدوار قبل الحفظ.
+
+```sh
+./agentc --project . --agent agy:gemini-4-neon-low --agent codex --agent opencode:opencode/mimo-v2.6-flash-free --save
+```
+
+يمكن اختيار `claude` صراحة عند توفر اشتراكه. راجع [تجربة الاتصال وتغيير وكيل مهمة](docs/subscriptions.md#اختيار-الوكيل-والموديل)
+قبل أي تشغيل حي. يتطلب إرسال مهام المشروع موافقات منفصلة وضوابط تنفيذ فعالة.
 
 ## تجربة العيادة
 
