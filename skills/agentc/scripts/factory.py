@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 
 import agentc
+import factory_run
 import managers
 import planning
 import resolver
@@ -125,23 +126,26 @@ def verify(node, code, cwd, syntax=False):
     check(run.returncode == 0, "فشل اختبار النسخة المحلية: " + run.stderr.decode(errors="replace")[:400])
 
 
-def build(root, plan, assets):
+def build(root, plan, assets, parallel=3):
+    with factory_run.session(root, plan) as run:
+        return _execute(root, plan, assets, run, parallel)
+
+
+def _execute(root, plan, assets, run, parallel):
     node = shutil.which("node")
     check(node and not Path(node).resolve().is_relative_to(root), "يلزم تثبيت Node.js خارج المشروع")
     check(plan["board"]["tasks"], "اختر خطة الوكيل لهذا النوع من المشاريع")
-    folder = root / ".agentc" / "factory" / plan["id"]
-    resolver.check_path(root, folder)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = run.folder
     catalog = json.loads(assets["skills.json"])
-    models, pins, events, complete = {}, {}, [], set()
+    models, pins, events = {}, {}, run.events
     with tempfile.TemporaryDirectory(prefix="agentc-build-") as tmp:
         work = Path(tmp)
         server = work / "forms.py"
         server.write_text(assets["mcp.py"])
         pins["form_schema"] = digest(server.read_bytes())
-        for task in plan["board"]["tasks"]:
+
+        def worker(task):
             key = task["feature"]
-            check(set(task["depends"]) <= complete, "Dependency not reviewed")
             name = "local-" + key
             package = "skills/" + name
             if task["role"] == "Planner":
@@ -178,7 +182,7 @@ def build(root, plan, assets):
                         except (OSError, ValueError):
                             if attempt:
                                 raise
-                            events.append({"task": task["id"], "status": "retry"})
+                            run.record(task["id"], "retry")
                     put(folder, target, agentc.dump(model))
                 models[key] = model
             else:
@@ -186,21 +190,22 @@ def build(root, plan, assets):
                     verify(node, js([models[key]], assets) + assets["test.js"], work)
                 except ValueError:
                     # Rebuild this feature once from the bundled source, then stop on repeat failure.
-                    events.append({"task": task["id"], "status": "rebuild"})
-                    put(folder, "progress.json", agentc.dump(events))
+                    run.record(task["id"], "rebuild")
                     rebuilt = compile_model(root, server, key, catalog[key])
                     check(rebuilt == models[key], "Rebuilt model differs from the reviewed source")
                     verify(node, js([rebuilt], assets) + assets["test.js"], work)
                     models[key] = rebuilt
                 status = "passed"
-            complete.add(task["id"])
-            events.append({"task": task["id"], "status": status})
-            put(folder, "progress.json", agentc.dump(events))
-        code = js(list(models.values()), assets)
+            return status
+
+        run.execute(plan["board"]["tasks"], worker, parallel)
+        # Scheduling must never change the order of the delivered screens.
+        code = js([models[f["id"]] for f in plan["board"]["features"]], assets)
         tests = code + assets["test.js"]
         script = code + 'const storageKey = "agentc-' + plan["id"] + '";\n' + assets["view.js"]
         verify(node, script, work, syntax=True)
         verify(node, tests, work)
+    run.save(phase="packaging")
     page = assets["page.html"].replace("@@SCRIPT@@", script).replace("@@TITLE@@", html.escape(plan["goal"][:100]))
     files = {
         "index.html": page, "test.cjs": tests,
@@ -217,6 +222,7 @@ def build(root, plan, assets):
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
         out.write(bundle)
     os.replace(out.name, folder / "app.zip")
+    run.save(sha256=digest(bundle))
     return {"status": "prototype", "folder": str(folder), "events": events, "pins": pins,
             "sha256": digest(bundle), "bundle": base64.b64encode(bundle).decode(), "page": page}
 
@@ -287,13 +293,15 @@ def agent_plan(root, home, plan, install=False):
 def request(root, home, action, data):
     assets = sources()
     plan = plan_goal(data.get("goal"), assets)
-    with agentc.project_lock(root):
-        if action == "factory.plan":
-            return plan
-        check(plan["id"] == data.get("id"), "تغيّرت الخطة، راجعها مرة أخرى")
-        if action == "factory.build":
-            return build(root, plan, assets)
-        if action == "factory.agents":
+    if action == "factory.plan":
+        return plan
+    check(plan["id"] == data.get("id"), "تغيّرت الخطة، راجعها مرة أخرى")
+    if action == "factory.status":
+        return factory_run.status(root, plan)
+    if action == "factory.build":
+        return build(root, plan, assets)
+    if action == "factory.agents":
+        with agentc.project_lock(root):
             return agent_plan(root, home, plan)
     raise ValueError("Unknown factory action")
 
@@ -303,6 +311,8 @@ def cli(args):
     parser.add_argument("goal")
     parser.add_argument("--project", type=Path, default=Path.cwd())
     mode = parser.add_mutually_exclusive_group()
+    parser.add_argument("--parallel", type=int, choices=range(1, 5), default=3)
+    mode.add_argument("--status", action="store_true")
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--agents", action="store_true", help="Output an editable Studio draft")
     parser.add_argument("--mcp-spec", type=Path, help="Preview a selected external server setup")
@@ -315,6 +325,15 @@ def cli(args):
     root = opts.project.resolve(strict=True)
     assets = sources()
     plan = plan_goal(opts.goal, assets)
+    if opts.status:
+        print(agentc.dump(factory_run.status(root, plan)))
+        return
+    if plan["board"]["features"] and not (opts.plan or opts.agents):
+        result = build(root, plan, assets, opts.parallel)
+        del result["bundle"], result["page"]
+        result.update(pending=plan["pending"], limits=LIMITS)
+        print(agentc.dump(result))
+        return
     with agentc.project_lock(root):
         if opts.plan:
             result = plan
@@ -327,10 +346,6 @@ def cli(args):
                 result["setup"] = managers.setup_mcp(spec, root, Path.home(), opts.approve_mcp)
                 if opts.approve_mcp:
                     result["mcp"] = agent_plan(root, Path.home(), plan)["mcp"]
-        elif plan["board"]["features"]:
-            result = build(root, plan, assets)
-            del result["bundle"], result["page"]
-            result.update(pending=plan["pending"], limits=LIMITS)
         else:
             result = {"status": "needs-agent", **agent_plan(root, Path.home(), plan)}
     print(agentc.dump(result))
