@@ -154,6 +154,32 @@ async function run() {
     await text("حُذف السجل.");
     await click("التقارير");
     assert.equal(await report.locator("b").textContent(), "0");
+    const create = async (section, values) => {
+      await click(section);
+      await page.getByRole("heading", { name: section, exact: true }).waitFor();
+      await click("إضافة سجل");
+      for (const [label, value] of Object.entries(values)) {
+        if (typeof value === "number")
+          await field(label).selectOption({ index: value });
+        else await field(label).fill(value);
+      }
+      await click("حفظ");
+      await saved();
+    };
+    await create("الطلاب", { الاسم: "نورا", الرمز: "S02" });
+    await create("المدرسون", { الاسم: "ماجد", الرمز: "M01" });
+    await create("الامتحانات", {
+      العنوان: "اختبار الرياضيات",
+      المدرس: 1,
+      التاريخ: "2030-01-05",
+    });
+    await create("النتائج", { الطالب: 1, الامتحان: 1, الدرجة: "85.5" });
+    await click("التقارير");
+    const score = page.getByRole("button", { name: /تقرير النتائج/ });
+    await score.getByText("الدرجة", { exact: true }).waitFor();
+    await score.getByText(/المتوسط 85.5/).waitFor();
+    await score.getByText(/المجموع 85.5/).waitFor();
+    await fits();
     assert.deepEqual(errors, []);
     console.log(
       "Generated records app passed CRUD, permissions, search, references, reports and mobile checks",

@@ -154,7 +154,25 @@ function drawReports(reports) {
     const card = button(report.title, () =>
       perform(() => load(entity(report.entity))),
     );
-    card.append(el("b", report.count), el("small", "عرض السجلات ←"));
+    card.append(el("b", report.count), el("small", "عدد السجلات"));
+    for (const metric of report.metrics ?? []) {
+      const summary = el("span");
+      summary.className = "metric";
+      summary.append(
+        el("strong", metric.label),
+        el("small", "عدد القيم " + metric.count),
+      );
+      for (const [label, value] of [
+        ["المتوسط", metric.average],
+        ["المجموع", metric.total],
+      ]) {
+        const item = el("span", label + " ");
+        item.append(el("bdi", Number.isFinite(value) ? String(value) : "—"));
+        summary.append(item);
+      }
+      card.append(summary);
+    }
+    card.append(el("small", "عرض السجلات ←"));
     panel.append(card);
   }
 }
