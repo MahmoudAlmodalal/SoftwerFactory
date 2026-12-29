@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import time
 
 import benchmark
+import planning
 from host_cli import agent_choice
 from pilot_delivery import private
 from subscription import _response, command, proposal, wire_prompt
@@ -57,19 +59,24 @@ def exercise(name):
         text = subprocess.check_output(
             ["/usr/bin/git", "--no-replace-objects", "show", benchmark.START + ":" + path],
             cwd=benchmark.ROOT, text=True, timeout=10, env={"PATH": "/usr/bin:/bin"} )
-    if arm != "baseline":
-        goal += " Plan the change, implement it and verify the acceptance requirements before responding."
-    if arm == "with_skill":
-        goal += " " + SKILL
     return goal, {path: text}
 
 
 def prompt(name, attempt):
     goal, context = exercise(name)
-    return json.dumps(dict(objective=goal, context=context, attempt=attempt,
-                           instruction="Synthetic exercise only. Do not use tools or open files. "
-                           "Return only JSON with files (exact context path to complete new text) "
-                           "and evidence (list of strings). No markdown."), sort_keys=True), context
+    instruction = ("Synthetic exercise only. Do not use tools or open files. "
+                   "Return only JSON with files (exact context path to complete new text) "
+                   "and evidence (list of strings). No markdown.")
+    body = dict(context=context, attempt=attempt, instruction=instruction)
+    if name.startswith("baseline/"):
+        body["objective"] = goal
+    else:
+        feature = dict(id=name.split("/")[-1], title=goal, acceptance=goal, allowed_paths=list(context))
+        work = planning.schedule(dict(name="synthetic", constraints=instruction, features=[feature]))
+        body["task"] = work["tasks"][1]
+        if name.startswith("with_skill/"):
+            body["skills"] = {"review-boundaries": SKILL}
+    return json.dumps(body, sort_keys=True), context
 
 
 def host_info(agent):
@@ -103,7 +110,11 @@ def batch(history, names, agent, target):
         if len({name.split("/")[0] for name in names}) != 1:
             raise ValueError("Use one comparison arm per batch")
         arm = names[0].split("/")[0]
-        done = {row["task"] for row in previous if row["state"] in ("accepted", "repair")}
+        if any(ARMS.index(row["task"].split("/")[0]) > ARMS.index(arm) for row in previous):
+            raise ValueError("Comparison arm already frozen")
+        latest = {row["task"]: row for row in previous}
+        done = {key for key, row in latest.items() if row["state"] == "accepted"
+                or (row["attempt"] == 3 and row["state"] in ("repair", "blocked", "reconciled"))}
         if any(f"{prior}/{case}" not in done for prior in ARMS[:ARMS.index(arm)] for case in benchmark.CASES):
             raise ValueError("Finish each arm in order")
         if any(row["agent"] != info or row["target"] != target or row["suite"] != suite() for row in previous):
@@ -124,10 +135,12 @@ def batch(history, names, agent, target):
 
 def suite():
     return fingerprint([benchmark.START, benchmark.SUITE, SKILL, LIMIT,
+                        hashlib.sha256(Path(planning.__file__).read_bytes()).hexdigest(),
                         hashlib.sha256(Path(__file__).read_bytes()).hexdigest()])
 
 
 def invoke(info, text):
+    deadline = time.monotonic() + LIMIT
     host, model = info["host"], info["model"]
     if host_info((host, model)) != info:
         raise PermissionError("Changed host")
@@ -142,12 +155,12 @@ def invoke(info, text):
             # npm installs Codex as a Node launcher, with node next to its entry point.
             env["PATH"] = str(Path(shutil.which("codex")).parent) + ":/usr/bin:/bin"
             login = _invoke([info["binary"], "login", "status"], tmp, env, b"",
-                            time.monotonic()+10, 16384, status=True)
+                            min(deadline, time.monotonic()+10), 16384, status=True)
             if login.strip() != "Logged in using ChatGPT":
                 raise PermissionError("ChatGPT sign-in required")
         data = wire_prompt(host, text).encode()
         raw = _invoke([info["binary"], *command(host, model)[1:]], tmp, env, data,
-                      time.monotonic()+LIMIT, 1048576)
+                      deadline, 1048576)
         return _response(host, raw)
 
 
@@ -157,6 +170,47 @@ def save(root, history):
         stream.flush()
         os.fsync(stream.fileno())
     Path(stream.name).replace(root/"history.json")
+    fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def review_keys():
+    path = Path(pwd.getpwuid(os.geteuid()).pw_dir) / ".agentc-qualification" / "keys.json"
+    for item in (path.parent, path):
+        if (item.resolve(strict=True) != item or item.stat().st_uid != os.geteuid()
+                or item.stat().st_mode & 0o077):
+            raise PermissionError("Private review keys required")
+    if not path.is_file() or path.stat().st_nlink != 1:
+        raise PermissionError("Expected a regular keyring")
+    return json.loads(path.read_text())["reviewer"]
+
+
+def check_receipt(path, row, verdict, measurement):
+    """The independent evaluator signs the exact attempt and its final outcome."""
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError as exc:
+        raise ValueError("Install cryptography for receipt verification") from exc
+    envelope = json.loads(path.read_bytes())
+    reviewer = envelope["reviewer"]
+    if not isinstance(reviewer, str) or reviewer == row["agent"]["host"]:
+        raise ValueError("Independent reviewer required")
+    expected = dict(schema="agentc.pilot.v1", reviewer=reviewer, task=row["task"],
+                    approval=row["approval"], attempt=row["attempt"], suite=row["suite"],
+                    patch=row.get("patch"), verdict=verdict, measurement=measurement)
+    payload = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()
+    if envelope["result"] != expected:
+        raise ValueError("Stale or mismatched review")
+    try:
+        key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(review_keys()[reviewer]))
+        key.verify(bytes.fromhex(envelope["signature"]), payload)
+    except InvalidSignature as exc:
+        raise ValueError("Invalid signature") from exc
+    return hashlib.sha256(payload).hexdigest()
 
 
 def run(root, history, plan):
@@ -234,6 +288,7 @@ def main(argv):
         history = json.loads(path.read_text()) if path.exists() else []
         if args.action in ("run", "resume", "plan"):
             plan = batch(history, args.task or ["clinic"], args.agent, args.target)
+            plan["approval"] = fingerprint([str(root), plan["approval"]])
             if args.action == "plan":
                 print(json.dumps(plan, ensure_ascii=False, indent=2))
                 return 0
@@ -248,7 +303,9 @@ def main(argv):
             row = next((r for r in reversed(history) if r["task"] == args.task[0]), None)
             if not row or args.approve != row["approval"]:
                 parser.error("Missing original run approval")
-            pin = hashlib.sha256(args.receipt.read_bytes()).hexdigest()
+            reviewing = args.action == "review"
+            pin = check_receipt(args.receipt, row, args.verdict if reviewing else "reconciled",
+                                args.human_seconds if reviewing else args.tokens)
             if any(pin == r.get("receipt") for r in history):
                 parser.error("Repeated receipt")
             if args.action == "review":

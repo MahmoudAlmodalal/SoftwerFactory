@@ -1,6 +1,7 @@
 """Single-day, loopback-only demo clinic with anonymous browser sessions."""
 import argparse
 import json
+import os
 import secrets
 import sqlite3
 from contextlib import closing
@@ -84,6 +85,11 @@ class ClinicHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         route = urlsplit(self.path).path
+        if route == "/health":
+            with closing(sqlite3.connect(self.server.database)) as db:
+                db.execute("SELECT id FROM bookings LIMIT 0")
+            return self.reply(200, {"app": "clinic", "pid": os.getpid(),
+                                    "digest": os.getenv("AGENTC_DEMO_DIGEST")})
         if route == "/":
             self.reply(200, INDEX.read_bytes())
         elif route == "/api/state":

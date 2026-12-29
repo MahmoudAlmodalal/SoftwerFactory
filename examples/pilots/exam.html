@@ -39,15 +39,6 @@ function connection(){
 connection();
 window.addEventListener("online", connection);
 window.addEventListener("offline", connection);
-fetch("/status",{cache:"no-store"}).then(r=>r.json()).then(info=>{
-  const stamp=new Date(info.deadline*1000).toLocaleString("ar");
-  document.querySelector("#deadline").textContent=info.closed?
-    "انتهى الوقت. يمكنك الإرسال للمراجعة.":"آخر موعد للتسليم · "+stamp;
-  if(info.outcome&&!localStorage.getItem(key+".pending")&&!localStorage.getItem(key+".receipt")){
-    answer.value="";
-    display(info.outcome);
-  }
-}).catch(()=>{});
 answer.value = localStorage.getItem(key) || "";
 answer.oninput = () => {
   localStorage.setItem(key, answer.value);
@@ -81,14 +72,36 @@ async function submit() {
     send.disabled = false;
   }
 }
-function resume() {
+async function resume() {
   const receipt = localStorage.getItem(key + ".receipt");
   if (receipt) {
     const submitted = JSON.parse(receipt);
     answer.value = submitted.text;
-    display(submitted.status);
+    answer.disabled=send.disabled=true;
+    message.textContent="بانتظار التحقق من إيصال التسليم";
+  } else if (localStorage.getItem(key + ".pending")) {
+    return submit();
   }
-  else if (localStorage.getItem(key + ".pending")) submit();
+  try {
+    const response=await fetch("/status",{cache:"no-store"});
+    if(!response.ok)return;
+    const info=await response.json();
+    const stamp=new Date(info.deadline*1000).toLocaleString("ar");
+    document.querySelector("#deadline").textContent=info.closed?
+      "انتهى الوقت. يمكنك الإرسال للمراجعة.":"آخر موعد للتسليم · "+stamp;
+    if(localStorage.getItem(key+".pending")||receipt!==localStorage.getItem(key+".receipt"))return;
+    if(info.outcome){
+      if(!receipt)answer.value="";
+      display(info.outcome);
+    }else if(receipt){
+      localStorage.setItem(key,answer.value);
+      localStorage.removeItem(key+".receipt");
+      answer.disabled=send.disabled=false;
+      message.textContent="لم يجد الخادم الإيصال. راجع الإجابة وأعد التسليم.";
+    }
+  } catch {
+    // A cached receipt stays provisional until the server responds.
+  }
 }
 send.onclick = submit;
 window.addEventListener("online", resume);

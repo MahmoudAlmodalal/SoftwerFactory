@@ -15,6 +15,23 @@ import pilot
 
 
 class Supervised(unittest.TestCase):
+    def receipt(self, verdict, measurement):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        key = Ed25519PrivateKey.generate()
+        public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+        keys = patch("pilot.review_keys", return_value={"external": public})
+        keys.start()
+        self.addCleanup(keys.stop)
+        row = self.call("report")["records"][-1]
+        data = dict(schema="agentc.pilot.v1", reviewer="external", task=row["task"],
+                    approval=row["approval"], attempt=row["attempt"], suite=row["suite"],
+                    patch=row.get("patch"), verdict=verdict, measurement=measurement)
+        payload = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+        proof = self.base/"signed"
+        proof.write_text(json.dumps(dict(reviewer="external", result=data, signature=key.sign(payload).hex())))
+        return proof
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -50,8 +67,10 @@ class Supervised(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.call("resume", "--approve", plan["approval"])
             invoke.assert_called_once()
-        proof = self.base / "review"
-        proof.write_text("independent fixture reviewed")
+        proof = self.receipt("repair", 12)
+        with self.assertRaises(ValueError):
+            self.call("review", "--task", "clinic", "--receipt", str(proof), "--approve",
+                      plan["approval"], "--verdict", "accepted", "--human-seconds", "12")
         self.call("review", "--task", "clinic", "--receipt", str(proof), "--approve",
                   plan["approval"], "--verdict", "repair", "--human-seconds", "12")
         other = self.call("plan", "--task", "clinic", "--task", "exam")
@@ -69,8 +88,7 @@ class Supervised(unittest.TestCase):
         self.assertEqual(report["unknown_usage"], 1)
         with self.assertRaises(ValueError):
             self.call("plan", "--task", "exam")
-        receipt = self.base / "proof"
-        receipt.write_text("synthetic fixture")
+        receipt = self.receipt("reconciled", 99)
         self.call("reconcile", "--approve", plan["approval"], "--task", "clinic",
                   "--receipt", str(receipt), "--tokens", "99")
         self.assertEqual(self.call("plan")["previous_tokens"], 99)

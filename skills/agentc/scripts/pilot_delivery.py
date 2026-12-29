@@ -17,8 +17,8 @@ from contextlib import closing
 
 ROOT = Path(__file__).resolve().parents[3]
 APPS = {
-    "clinic": ("clinic-pilot", ("server.py", "index.html"), 8765, "/api/state"),
-    "exam": ("pilots", ("exam.py", "exam.html", "sw.js"), 8766, "/status"),
+    "clinic": ("clinic-pilot", ("server.py", "index.html"), 8765),
+    "exam": ("pilots", ("exam.py", "exam.html", "sw.js"), 8766),
 }
 
 
@@ -55,14 +55,13 @@ def backup(source, target):
     return hashlib.sha256(target.read_bytes()).hexdigest()
 
 
-def health(app, port):
+def health(app, port, pid, pin):
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
-        client.request("GET", APPS[app][3])
+        client.request("GET", "/health")
         response = client.getresponse()
         row = json.loads(response.read(65536))
-        required = "slots" if app == "clinic" else "deadline"
-        return response.status == 200 and required in row
+        return response.status == 200 and row == dict(app=app, pid=pid, digest=pin)
     finally:
         client.close()
 
@@ -94,13 +93,13 @@ def serve(app, base, pin, port, minutes=60):
                 "--port", str(port)]
         if app == "exam":
             args.extend(["--minutes", str(minutes)])
-        with subprocess.Popen(args, cwd=release, env={"LANG": "C.UTF-8"}, stdin=subprocess.DEVNULL,
+        with subprocess.Popen(args, cwd=release, env={"LANG": "C.UTF-8", "AGENTC_DEMO_DIGEST": pin}, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                               pass_fds=(lock.fileno(),)) as child:
             previous = signal.signal(signal.SIGTERM, lambda *_: child.terminate())
             try:
                 url = child.stdout.readline().strip().rstrip("/")
-                if url != f"http://127.0.0.1:{port}" or not health(app, port):
+                if url != f"http://127.0.0.1:{port}" or not health(app, port, child.pid, pin):
                     raise RuntimeError("Startup health check failed")
                 receipt = dict(app=app, url=url, digest=pin, state="healthy", pid=child.pid)
                 temp = base / "deployment.tmp"
@@ -137,8 +136,8 @@ def main(argv):
     if args.action == "health":
         receipt = json.loads((base / "deployment.json").read_text())
         if (receipt["digest"] != bundle(args.app)[0] or receipt["url"] != f"http://127.0.0.1:{port}"
-                or not health(args.app, port)):
-            raise RuntimeError("Unhealthy deployment")
+                or not health(args.app, port, receipt["pid"], receipt["digest"])):
+            raise ValueError("Unhealthy deployment")
         print(json.dumps(receipt))
         return 0
     db = base / "data.sqlite3"

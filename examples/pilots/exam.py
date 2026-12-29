@@ -1,6 +1,7 @@
 """Single-student synthetic exam on an ephemeral loopback port. Never use real data."""
 import argparse
 import json
+import os
 import sqlite3
 import time
 from contextlib import closing
@@ -48,6 +49,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/health":
+            self.server.exam.status()
+            return self.respond(json.dumps(dict(app="exam", pid=os.getpid(),
+                                digest=os.getenv("AGENTC_DEMO_DIGEST"))).encode(), "application/json")
         if self.path == "/status":
             return self.respond(json.dumps(self.server.exam.status()).encode(), "application/json")
         routes = {"/": ("exam.html", "text/html"), "/sw.js": ("sw.js", "text/javascript")}

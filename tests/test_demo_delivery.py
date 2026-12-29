@@ -61,6 +61,30 @@ class LocalDeployments(unittest.TestCase):
                     pass
 
     @unittest.skipUnless(os.getenv("AGENTC_BROWSER_TEST") == "1", "opt-in Chromium")
+    def test_restored_exam_must_not_display_stale_receipt(self):
+        with self.launch("exam") as url:
+            env = dict(os.environ)
+            env.setdefault("NODE_PATH", str(Path.home()/".cache/agentc-tools/node_modules"))
+            subprocess.run(["node", "-e", """
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.AGENTC_CHROMIUM,chromiumSandbox:true});
+ try {
+   const page=await browser.newPage();
+   page.setDefaultTimeout(5000);
+   await page.goto(process.argv[1]);
+   await page.evaluate(()=>localStorage.setItem("exam-1.attempt-1.receipt",
+     JSON.stringify({text:"previous",status:"accepted"})));
+   await page.reload();
+   await page.getByText("لم يجد الخادم",{exact:false}).waitFor();
+   assert(await page.locator("#send").isEnabled());
+   assert.equal(await page.locator("#answer").inputValue(),"previous");
+ } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
+""", url], env=env, check=True, timeout=20)
+
+    @unittest.skipUnless(os.getenv("AGENTC_BROWSER_TEST") == "1", "opt-in Chromium")
     def test_reschedule_mobile_and_desktop(self):
         with self.launch("clinic") as url:
             env = dict(os.environ)
