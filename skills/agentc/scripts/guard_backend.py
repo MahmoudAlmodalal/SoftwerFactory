@@ -1,12 +1,14 @@
 #!/usr/bin/python3 -I
 """Standalone Linux guard. The private gateway owns the metered host sandbox."""
 
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import socket
 import sqlite3
 import stat
@@ -91,8 +93,10 @@ def ticket(root, scope, supplied=None):
             id TEXT PRIMARY KEY, scope TEXT, token TEXT, boot TEXT, expires INTEGER)""")
         if supplied is None:
             value = secrets.token_hex(32)
-            db.execute("INSERT INTO tickets VALUES (?,?,?,?,?)",
-                       (scope["id"], pin, digest(value.encode()), boot, now() + 30_000_000_000))
+            inserted = db.execute("INSERT INTO tickets VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                                  (scope["id"], pin, digest(value.encode()), boot, now() + 30_000_000_000))
+            if not inserted.rowcount:
+                return None
             return value
         key = (scope["id"], pin, digest(supplied.encode()), boot, now())
         row = db.execute("""SELECT expires FROM tickets
@@ -135,7 +139,10 @@ def handle(request, root):
                 return {k: proof[k] for k in ("account", "auth", "confirmed", "available", "isolated", "bounded")}
             require(all(proof[k] for k in ("confirmed", "available", "isolated", "bounded")))
             if action == "permit":
-                return dict(allowed=True, ticket=ticket(root, scope))
+                value = ticket(root, scope)
+                if value is None:
+                    return dict(allowed=False, reason="duplicate_reservation")
+                return dict(allowed=True, ticket=value)
             # Ask for a provider reservation only after the broker has committed.
             # Never forward a prompt before fresh approval on this same connection.
             grant = exchange(peer, reader, "permit", scope)
@@ -155,6 +162,9 @@ def handle(request, root):
 
 if __name__ == "__main__":
     try:
+        # If the coordinator disappears, close the provider connection even mid-permit.
+        require(ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) == 0)
+        require(os.getppid() == int(os.environ["AGENTC_COORDINATOR_PID"]))
         raw = sys.stdin.buffer.read(64 * 1024 * 1024 + 1)
         require(len(raw) <= 64 * 1024 * 1024)
         result = handle(json.loads(raw), Path(os.environ["AGENTC_GATEWAY_DIR"]))

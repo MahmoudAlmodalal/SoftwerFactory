@@ -51,7 +51,8 @@ def team(plan, prefs, home=None):
     unavailable = prefs.get("unavailable", [])
     if not isinstance(unavailable, list) or any(x not in TOOLS for x in unavailable):
         raise ValueError("Invalid unavailable tools")
-    pool = [x for x in dict.fromkeys(allowed) if x in detected and x not in unavailable]
+    pool = [x for x in dict.fromkeys(allowed) if x in detected and x not in unavailable
+            and (x not in ("agy", "opencode") or models.get(x))]
     scores = prefs.get("scores", {})
     if not isinstance(scores, dict) or any(
         k not in TOOLS or type(v) not in (int, float) or not 0 <= v <= 100
@@ -146,6 +147,7 @@ def fallback(task, team_plan, accounts):
         account = accounts.get(tool, {})
         if (
             tool in TOOLS
+            and (tool not in ("agy", "opencode") or team_plan.get("models", {}).get(tool))
             and tool not in exhausted
             and account.get("auth") == subscription.billing(tool)
             and account.get("confirmed") is True

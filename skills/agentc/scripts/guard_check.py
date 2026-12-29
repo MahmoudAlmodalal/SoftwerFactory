@@ -121,12 +121,9 @@ def rehearse():
         candidate = proposal(message, tokens, {"demo.txt": "red\n"})
         if candidate["status"] != "review" or "-red\n+blue\n" not in candidate["patch"]:
             raise RuntimeError("Invalid fixture proposal")
-        try:
-            duplicate = guard.permit(lease)
-        except OSError:
-            duplicate = False
-        if duplicate:
-            raise RuntimeError("Duplicate reservation accepted")
+        duplicate = guard._call("permit", _job(lease))
+        if duplicate.get("allowed") is not False or duplicate.get("reason") != "duplicate_reservation":
+            raise RuntimeError("Missing duplicate reservation denial")
         if server.actions.count("launch") != 1:
             raise RuntimeError("Unexpected worker count")
         return dict(mode="offline", state="passed", ready=False, launches=1,

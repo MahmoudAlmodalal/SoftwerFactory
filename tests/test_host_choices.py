@@ -31,6 +31,26 @@ def result(host, message):
 
 
 class HostChoices(unittest.TestCase):
+    def test_public_probe_uses_only_selected_tool_and_rejects_bad_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(HOME=tmp, PATH=tmp + ":/usr/bin:/bin")
+            for host, model in (("agy", AGY), ("opencode", FREE)):
+                path = Path(tmp) / host
+                for valid in (True, False):
+                    message = json.dumps(dict(files={"demo.txt": "blue\n"}, evidence=[]))
+                    raw = result(host, message if valid else "{}")
+                    path.write_text(f"""#!/usr/bin/python3
+import os, sys
+assert (os.getenv('HOME') == {tmp!r}) == {host == 'agy'}
+assert 'demo.txt' in sys.stdin.read()
+print({raw!r})
+""")
+                    path.chmod(0o700)
+                    proc = subprocess.run([ROOT / "agentc", "hosts", "probe", "--json",
+                                           "--agent", host + ":" + model], env=env, capture_output=True)
+                    self.assertEqual(proc.returncode, 0 if valid else 1)
+                    self.assertEqual(json.loads(proc.stdout)["state"], "passed" if valid else "blocked")
+
     def test_saved_project_selection_and_preview_override(self):
         with tempfile.TemporaryDirectory() as tmp:
             def run(*args):

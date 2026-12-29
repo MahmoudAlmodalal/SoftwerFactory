@@ -89,6 +89,7 @@ class LocalGuard:
             env = dict(HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8", PATH="/usr/bin:/bin")
             if self._gateway_dir is not None:
                 env["AGENTC_GATEWAY_DIR"] = self._gateway_dir
+                env["AGENTC_COORDINATOR_PID"] = str(os.getpid())
             try:
                 raw = _invoke([backend], work, env, payload, deadline, limit)
                 reply = json.loads(raw)

@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -56,6 +57,41 @@ class Meter(StreamRequestHandler):
 
 
 class GuardBackendTests(unittest.TestCase):
+    def test_coordinator_death_closes_gateway_during_permit(self):
+        waiting, disconnected = threading.Event(), threading.Event()
+
+        class Pause(StreamRequestHandler):
+            def handle(self):
+                raw = self.rfile.readline()
+                proof = dict(digest=digest(raw.rstrip(b"\n")), account="demo", auth="subscription",
+                             confirmed=True, available=True, isolated=True, bounded=True)
+                self.wfile.write(json.dumps(proof).encode() + b"\n")
+                if self.rfile.readline():
+                    waiting.set()
+                    self.connection.settimeout(4)
+                    if self.rfile.read(1) == b"":
+                        disconnected.set()
+
+        with guard_check.fixture(self.root, Pause) as (guard, lease, server):
+            grant = guard._call("permit", server.job)
+            request = dict(protocol="agentc.guard.v1", action="launch", scope=server.job,
+                           nonce="f"*32, ticket=grant["ticket"], prompt=guard_check.PROMPT,
+                           timeout_seconds=10, output_limit=8192)
+            script = """import os, subprocess, sys
+os.environ["AGENTC_COORDINATOR_PID"] = str(os.getpid())
+subprocess.run([sys.argv[1]], input=sys.stdin.buffer.read(), start_new_session=True)
+"""
+            with subprocess.Popen([sys.executable, "-c", script, str(self.root / "guard")],
+                                  env=dict(AGENTC_GATEWAY_DIR=str(self.root / "gateway")),
+                                  stdin=subprocess.PIPE) as coordinator:
+                coordinator.stdin.write(json.dumps(request).encode())
+                coordinator.stdin.close()
+                try:
+                    self.assertTrue(waiting.wait(4))
+                finally:
+                    coordinator.kill()
+                self.assertTrue(disconnected.wait(1))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -95,8 +131,7 @@ class GuardBackendTests(unittest.TestCase):
             with ThreadPoolExecutor(2) as pool:
                 self.assertCountEqual(pool.map(launch, range(2)), [True, False])
             self.assertEqual(server.actions.count("launch"), 1)
-            with self.assertRaises(OSError):
-                guard.permit(lease)
+            self.assertFalse(guard.permit(lease))
             stored = (self.root / "gateway/tickets.db").read_bytes()
             for value in (params["ticket"], "demo.txt", "blue", str(lease.request.target.profile)):
                 self.assertNotIn(value.encode(), stored)
