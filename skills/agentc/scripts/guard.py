@@ -39,19 +39,26 @@ class LocalGuard:
     See docs/guard.md for the versioned protocol.
     """
 
-    def __init__(self, executable, sha256):
+    def __init__(self, executable, sha256, *, gateway_dir=None):
         path = Path(executable)
         if (path != path.resolve() or not re.fullmatch("[0-9a-f]{64}", sha256)):
             raise ValueError("Expected an absolute backend path and SHA-256 pin")
         self._path = path
         self._pin = sha256
+        self._gateway_dir = None
+        if gateway_dir is not None:
+            directory = Path(gateway_dir)
+            if directory != directory.resolve(strict=True) or not directory.is_dir():
+                raise ValueError("Expected an absolute private gateway directory")
+            self._gateway_dir = str(directory)
         self._pending = threading.local()
 
     @property
     def binding(self):
-        return hashlib.sha256(json.dumps(
-            ["agentc.guard.v1", str(self._path), self._pin]
-        ).encode()).hexdigest()
+        pins = ["agentc.guard.v1", str(self._path), self._pin]
+        if self._gateway_dir is not None:
+            pins.append(self._gateway_dir)
+        return hashlib.sha256(json.dumps(pins).encode()).hexdigest()
 
     def _call(self, action, scope, *, timeout=2, limit=16384, **params):
         deadline = time.monotonic() + timeout
@@ -80,6 +87,8 @@ class LocalGuard:
                 raise PermissionError("Guard backend unavailable or changed")
             backend.chmod(0o500)
             env = dict(HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8", PATH="/usr/bin:/bin")
+            if self._gateway_dir is not None:
+                env["AGENTC_GATEWAY_DIR"] = self._gateway_dir
             try:
                 raw = _invoke([backend], work, env, payload, deadline, limit)
                 reply = json.loads(raw)

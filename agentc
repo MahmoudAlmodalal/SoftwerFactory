@@ -1,2 +1,11 @@
 #!/bin/sh
+if [ "$1" = "--clean-billing" ]; then
+    shift
+    case "$1/$2" in
+        hosts/status|run/*|resume/*) ;;
+        *) echo 'Use --clean-billing with hosts status, run or resume' >&2; exit 2 ;;
+    esac
+    exec /usr/bin/env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 \
+        python3 -B "$(/usr/bin/dirname "$0")/skills/agentc/scripts/agentc.py" "$@"
+fi
 exec python3 -B "$(dirname "$0")/skills/agentc/scripts/agentc.py" "$@"

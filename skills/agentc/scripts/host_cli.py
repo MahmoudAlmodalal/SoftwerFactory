@@ -34,6 +34,8 @@ def configured(policy, project, actor, plan, revision):
         hosts[name] = Host(**dict(data, binary=Path(data["binary"]), profile=Path(data["profile"])))
     project = Path(project).resolve(strict=True)
     paths = [Path(config["guard"]["executable"])]
+    if "gateway_dir" in config["guard"]:
+        paths.append(Path(config["guard"]["gateway_dir"]))
     for host in hosts.values():
         paths.extend((host.binary, host.profile))
     if any(not p.is_absolute() or p.resolve() != p or p.is_relative_to(project) for p in paths):

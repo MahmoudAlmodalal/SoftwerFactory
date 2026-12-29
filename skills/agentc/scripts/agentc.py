@@ -250,6 +250,9 @@ def generate(folder, plan, previous=None):
 
 def main():
     command = sys.argv[1:2]
+    if command == ["guard"]:
+        import guard_check
+        sys.exit(guard_check.main(sys.argv[2:]))
     if command in (["doctor"], ["qualify"]) or sys.argv[1:3] == ["release", "status"]:
         if not (ROOT / "qualify.py").is_file():
             sys.exit("شغّل هذا الأمر من نسخة المصنع الكاملة")
@@ -273,7 +276,7 @@ def main():
         return cli(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog="Factory commands: doctor | hosts status/select/probe | run | resume | github status | "
+        epilog="Factory commands: doctor | guard rehearse | hosts status/select/probe | run | resume | github status | "
                "quality verify | benchmark run/report | qualify | release status/rehearse/inspect | "
                "broker. Use COMMAND --help for details.",
     )

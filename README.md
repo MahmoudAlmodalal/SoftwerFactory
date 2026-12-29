@@ -24,6 +24,8 @@ python3 skills/agentc/scripts/agentc.py --project . --interview
 |---|---|
 | `./agentc doctor` | فحص المتطلبات والأدوات وحالة أدلة التأهيل |
 | `./agentc hosts status` | [حالة المضيفين وضمانات التنفيذ](docs/subscriptions.md) |
+| `./agentc guard rehearse` | اختبار محلي للحارس وعزل العامل ومنع تكرار التنفيذ دون استخدام اشتراك |
+| `./agentc --clean-billing hosts status` | فحص من عملية جديدة بدون توريث مفاتيح API أو عناوين المزوّدين |
 | `./agentc hosts probe` | تجربة خارجية اختيارية ببيانات وهمية على Antigravity أو OpenCode |
 | `./agentc hosts select` | اختيار وكيل وموديل لمهمة وكتابة خطة جديدة للمراجعة |
 | `./agentc run` و`./agentc resume` | [خطة معتمدة ونقطة استئناف](docs/subscriptions.md) |
