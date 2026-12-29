@@ -58,9 +58,9 @@ else:
 '''
 
 
-def install_hosts(root):
+def install_hosts(root, names=("codex", "claude")):
     hosts = {}
-    for name in subscription.COMMANDS:
+    for name in names:
         binary = root / name
         binary.write_text(CLI)
         binary.chmod(0o700)

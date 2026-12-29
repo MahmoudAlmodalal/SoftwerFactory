@@ -273,7 +273,7 @@ def main():
         return cli(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog="Factory commands: doctor | hosts status | run | resume | github status | "
+        epilog="Factory commands: doctor | hosts status/select/probe | run | resume | github status | "
                "quality verify | benchmark run/report | qualify | release status/rehearse/inspect | "
                "broker. Use COMMAND --help for details.",
     )
@@ -327,6 +327,8 @@ def main():
     parser.add_argument("--choose-connector", type=Path)
     parser.add_argument("--author-skill", type=Path)
     parser.add_argument("--verify-skill")
+    parser.add_argument("--agent", action="append", metavar="HOST[:MODEL]",
+                        help="Choose planning agents in order. Repeat for alternatives. Use --save to persist.")
     args = parser.parse_args()
     if args.preview_plan and any((args.generate, args.save, args.install, args.interview,
                                   args.plan, args.feedback, args.update, args.author_skill,
@@ -422,6 +424,18 @@ def main():
         if not isinstance(patch, dict):
             raise ValueError("Expected JSON object")
         answers.update(patch)
+    if args.agent:
+        from host_cli import agent_choice
+        try:
+            choices = [agent_choice(value) for value in args.agent]
+        except argparse.ArgumentTypeError as exc:
+            parser.error(str(exc))
+        allowed = [name for name, _ in choices]
+        if len(set(allowed)) != len(allowed):
+            parser.error("Choose one model per planning agent")
+        routing = answers.get("routing", {})
+        answers["routing"] = dict(allowed=allowed, models={k: v for k, v in choices if v},
+                                  **{k: routing[k] for k in ("tokens", "unavailable") if k in routing})
     inactive = (
         plugins.DOMAIN_FIELDS - {"domain"} - set(plugins.domain_questions(answers))
     )

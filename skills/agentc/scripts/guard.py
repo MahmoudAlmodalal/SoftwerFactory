@@ -13,21 +13,21 @@ import time
 from pathlib import Path
 
 from broker import Proof
-from subscription import COMMANDS, _response
+from subscription import COMMANDS, _response, command
 from subscription_runner import _invoke
 
 
-def _scope(host, target, tokens):
+def _scope(host, target, tokens, model=None):
     if host not in COMMANDS or type(tokens) is not int or tokens < 1:
         raise PermissionError("Unsupported subscription scope")
     return dict(host=host, account=target.account, binary=str(target.binary),
                 sha256=target.sha256, profile=str(target.profile), tokens=tokens,
-                argv=list(COMMANDS[host]))
+                argv=list(command(host, model)))
 
 
 def _job(lease):
     r = lease.request
-    return dict(_scope(r.host, r.target, r.tokens), id=lease.identifier, task=r.task,
+    return dict(_scope(r.host, r.target, r.tokens, r.model), id=lease.identifier, task=r.task,
                 revision=r.revision, attempt=r.attempt, prompt_sha256=r.prompt_sha256)
 
 
@@ -90,8 +90,8 @@ class LocalGuard:
             raise PermissionError("Guard response does not match request")
         return reply
 
-    def inspect(self, host, target, tokens):
-        reply = self._call("inspect", _scope(host, target, tokens))
+    def inspect(self, host, target, tokens, model=None):
+        reply = self._call("inspect", _scope(host, target, tokens, model))
         return Proof(*(reply.get(key) for key in (
             "account", "auth", "confirmed", "available", "bounded", "isolated"
         )))

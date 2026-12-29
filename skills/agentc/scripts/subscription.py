@@ -26,11 +26,82 @@ COMMANDS = {
         "--setting-sources",
         "",
     ),
+    "agy": (
+        "agy", "--no-server", "--new-project", "--sandbox", "--disable-slash-commands",
+        "--input-format", "stream-json", "--output-format", "stream-json",
+    ),
+    "opencode": (
+        "opencode", "run", "--standalone", "--agent", "plan", "--format", "json",
+    ),
 }
 FIELDS = ("id", "objective", "feature", "acceptance", "constraints")
 
 
+def billing(host):
+    return "free" if host == "opencode" else "subscription"
+
+
+def command(host, model=None):
+    argv = COMMANDS[host]
+    if model is None and host in ("codex", "claude"):
+        return argv
+    pattern = {
+        "opencode": r"opencode/[a-z0-9][a-z0-9.-]{0,90}-free",
+        "agy": r"gemini-[a-z0-9][a-z0-9.-]{0,90}",
+    }.get(host, r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}")
+    if not isinstance(model, str) or not re.fullmatch(pattern, model):
+        raise ValueError("Missing or invalid model")
+    if host == "codex":
+        return (*argv[:-1], "--model", model, "-")
+    return (*argv, "--model", model)
+
+
+def wire_prompt(host, text):
+    if host == "agy":
+        return json.dumps({"event": "user", "message": {"content": text}}) + "\n"
+    return text
+
+
+def _single_turn(host, stream):
+    events = [json.loads(line) for line in stream.splitlines() if line.strip()]
+    if not events or not all(isinstance(e, dict) for e in events):
+        raise ValueError("Missing host events")
+    if host == "agy":
+        if (events[0]["event"] != "init" or events[-1]["event"] != "result"
+                or any(e["event"] != "step_update"
+                       or e["step_update"]["step_type"] not in ("user_input", "agent_response", "checkpoint")
+                       for e in events[1:-1])):
+            raise ValueError("Unexpected Antigravity event")
+        result = events[-1]["result"]
+        if (result["status"] != "SUCCESS" or type(result["num_turns"]) is not int
+                or result["num_turns"] != 1):
+            raise ValueError("Expected one successful turn")
+        message = result["response"]
+        usage = result["usage"]
+        counts = [usage["input_tokens"], usage["output_tokens"]]
+        total = usage["total_tokens"]
+    else:
+        if [e["type"] for e in events] != ["step_start", "text", "step_finish"]:
+            raise ValueError("Expected one OpenCode text step")
+        if len({e["sessionID"] for e in events}) != 1:
+            raise ValueError("Mixed sessions")
+        message = events[1]["part"]["text"]
+        finish = events[-1]["part"]
+        if finish["reason"] != "stop" or type(finish["cost"]) not in (float, int) or finish["cost"] != 0:
+            raise ValueError("Expected an unbilled completion")
+        usage = finish["tokens"]
+        counts = [usage["input"], usage["output"], usage["reasoning"],
+                  usage["cache"]["read"], usage["cache"]["write"]]
+        total = usage.get("total", sum(counts))
+    if (not isinstance(message, str) or any(type(n) is not int or n < 0 for n in counts)
+            or type(total) is not int or total <= 0 or total < sum(counts)):
+        raise ValueError("Invalid measured usage")
+    return message, total
+
+
 def _response(host, stream):
+    if host in ("agy", "opencode"):
+        return _single_turn(host, stream)
     if host == "codex":
         events = [json.loads(line) for line in stream.splitlines()]
         allowed = {"thread.started", "turn.started", "item.completed", "turn.completed"}
@@ -48,7 +119,7 @@ def _response(host, stream):
         if result["type"] != "turn.completed":
             raise ValueError
         message = messages[-1]
-    else:
+    elif host == "claude":
         result = json.loads(stream)
         if (
             result["type"] != "result"
@@ -57,6 +128,8 @@ def _response(host, stream):
         ):
             raise ValueError
         message = result["result"]
+    else:
+        raise ValueError("Unsupported host")
     usage = result["usage"]
     counts = [usage["input_tokens"], usage["output_tokens"]]
     if host == "claude":
@@ -128,12 +201,15 @@ def _scope(task, context, active_skills, project_remaining):
     return min(ceiling - used, project_remaining)
 
 
-def execute(task, context, active_skills, *, project_remaining, runner, retry=None):
+def execute(task, context, active_skills, *, project_remaining, runner, retry=None, model=None):
     """Submit a bounded proposal. Never open, apply or execute returned files."""
     host = task["tool"]
     limit = _scope(task, context, active_skills, project_remaining)
     files = {path: context[path] for path in task["allowed_paths"]}
     contract = {k: task[k] for k in (*FIELDS, "artifacts", "allowed_paths")}
+    argv = command(host, model)
+    if model is not None:
+        contract["model"] = model
     if retry is not None:
         contract["retry"] = retry
     prompt = json.dumps(
@@ -149,18 +225,19 @@ def execute(task, context, active_skills, *, project_remaining, runner, retry=No
         },
         sort_keys=True,
     )
+    prompt = wire_prompt(host, prompt)
     account = runner.reserve(host, prompt, limit)
     flags = {"approved", "bounded", "confirmed", "available"}
     if (
         not isinstance(account, dict)
         or set(account) != flags | {"auth"}
-        or account["auth"] != "subscription"
+        or account["auth"] != billing(host)
         or not all(account[key] is True for key in flags)
     ):
         raise PermissionError(
             "Verified subscription, consent and hard reservation required"
         )
-    report = _proposal(runner, host, prompt, limit, files)
+    report = _proposal(runner, host, prompt, limit, files, argv)
     return runner.finish(report) if hasattr(runner, "finish") else report
 
 
@@ -169,9 +246,9 @@ def _lines(text):
     return re.findall(r"[^\n]*\n|[^\n]+$", text)
 
 
-def _proposal(runner, host, prompt, limit, files):
+def _proposal(runner, host, prompt, limit, files, argv):
     try:
-        message, tokens = _response(host, runner.run(COMMANDS[host], prompt, limit))
+        message, tokens = _response(host, runner.run(argv, prompt, limit))
     except (
         ValueError,
         TypeError,
@@ -184,6 +261,11 @@ def _proposal(runner, host, prompt, limit, files):
         return {"status": "unknown", "tokens": limit}
     if tokens > limit:
         return {"status": "unknown", "tokens": tokens}
+    return proposal(message, tokens, files)
+
+
+def proposal(message, tokens, files):
+    """Build a diff only for exact paths present in the supplied context."""
     blocked = {"status": "blocked", "tokens": tokens}
     try:
         result = json.loads(message)

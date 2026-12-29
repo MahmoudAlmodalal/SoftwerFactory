@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from subscription import COMMANDS
+from subscription import COMMANDS, billing, command
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ class Request:
     prompt_sha256: str
     tokens: int
     attempt: int = 1
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ def _verify(target):
         raise PermissionError("Host binary changed")
 
 
-def _invoke(argv, cwd, env, data, deadline, limit, *, status=False):
+def _invoke(argv, cwd, env, data, deadline, limit, *, status=False, capture_failure=False):
     """Drain while writing, including stderr, without unbounded communicate buffers."""
     output = bytearray()
     with selectors.DefaultSelector() as poll, subprocess.Popen(
@@ -100,6 +101,8 @@ def _invoke(argv, cwd, env, data, deadline, limit, *, status=False):
                     if status or key.fileobj is child.stdout:
                         output.extend(chunk)
             if child.wait(timeout=max(0, deadline - time.monotonic())):
+                if capture_failure:
+                    raise subprocess.CalledProcessError(child.returncode, argv[0], output=bytes(output))
                 raise OSError("Host failed")
         finally:
             if child.returncode is None:
@@ -187,19 +190,25 @@ class SubscriptionRunner:
                 or type(tokens) is not int or tokens <= 0):
             raise PermissionError("Unsupported subscription request")
         target = self._hosts[host]
+        if host in ("agy", "opencode") and not self._guarded_launch:
+            raise PermissionError("This host requires an enforcing guard")
         _verify(target)
         contract = json.loads(prompt)
+        if host == "agy":
+            contract = json.loads(contract["message"]["content"])
+        model = contract["task"].get("model")
+        command(host, model)
         task = contract["task"]["id"]
         if (not isinstance(task, str) or not task.strip()
                 or type(contract["tokens"]) is not int or contract["tokens"] != tokens):
             raise PermissionError("Inconsistent task or cap")
         request = Request(self.revision, task, host, target,
-                          hashlib.sha256(prompt.encode()).hexdigest(), tokens, self._attempt)
+                          hashlib.sha256(prompt.encode()).hexdigest(), tokens, self._attempt, model)
         lease = self._broker.reserve(request)
         flags = ("approved", "confirmed", "available", "bounded")
         if (not isinstance(lease, Lease) or lease.request != request
                 or not isinstance(lease.identifier, str) or not lease.identifier.strip()
-                or lease.auth != "subscription" or lease.isolated is not True
+                or lease.auth != billing(host) or lease.isolated is not True
                 or not all(getattr(lease, flag) is True for flag in flags)):
             raise PermissionError("Isolated subscription reservation denied")
         self._local.lease = lease
@@ -213,7 +222,7 @@ class SubscriptionRunner:
             raise PermissionError("Missing or spent reservation")
         request = lease.request
         data = prompt.encode()
-        if (argv != COMMANDS[request.host] or type(tokens) is not int
+        if (argv != command(request.host, request.model) or type(tokens) is not int
                 or tokens != request.tokens
                 or hashlib.sha256(data).hexdigest() != request.prompt_sha256):
             raise PermissionError("Reservation does not match command")

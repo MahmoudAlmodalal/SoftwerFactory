@@ -30,6 +30,15 @@ Scope always includes `host`, `account`, `binary`, `sha256`, `profile`, `tokens`
 
 Inspect and permit carry no prompt and allow two seconds and 16 KiB of output each. Launch additionally receives `ticket`, `prompt`, `timeout_seconds` and `output_limit`. Supply the prompt only on the host's stdin. Execute the pinned binary using the adapter arguments after the first item of `argv`. Prevent API billing and external configuration. Enforce the token cap **before** usage can exceed it. Timeouts and post-run accounting alone cannot do this.
 
+The approved model travels in the exact `argv` passed to all three actions.
+For Antigravity (`agy`), forward the single NDJSON user event unchanged and
+return the stream ending in a successful result with measured usage. For
+OpenCode, require an independently verified free model with `auth="free"`
+instead of subscription authentication. Restrict the process to that model
+and refuse paid fallback. The suffix `-free` alone cannot establish eligibility.
+Both require guarded launch. The separate `hosts probe` command accepts only
+a built-in synthetic request and grants no dispatch permission.
+
 The in-memory ticket expires after 30 seconds and is consumed on the first launch attempt. The backend must independently reject replay across processes, expire unused tickets and stop all descendants on timeout or loss of the parent. Never log prompts, raw replies, credentials or tickets. If the backend cannot prove final usage, the runner holds the reservation for [reconciliation](subscriptions.md). The same applies to a mismatched digest, malformed output or disagreement with the host's measured usage.
 
 ## Offline verification
