@@ -12,7 +12,7 @@ async function run() {
   fs.mkdirSync(project);
   for (const file of ["README.md", "agentc", "docs/adr"])
     fs.cpSync(file, path.join(project, file), { recursive: true });
-  const env = { ...process.env, HOME: home };
+  const env = { ...process.env, HOME: home, PATH: "/usr/bin:/bin" };
   const server = cp.spawn("./agentc", ["studio", "--project", project], {
     env,
   });
@@ -107,6 +107,25 @@ async function run() {
       );
       await page.setViewportSize({ width: 1360, height: 920 });
     }
+    await click("Agents");
+    const codex = page.locator(".line.row").filter({
+      has: page.getByText("codex", { exact: true }),
+    });
+    await codex.getByRole("checkbox").check();
+    const model = codex.getByRole("combobox", { name: "Model" });
+    await model.selectOption("gpt-6.2-sol");
+    await click("Refresh models");
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Model lists updated" })
+      .waitFor();
+    assert.equal(await model.inputValue(), "gpt-6.2-sol");
+    await click("Save draft");
+    await button("Discard draft").waitFor();
+    assert.equal(
+      cli(["config", "state"]).doc.routing.models.codex,
+      "gpt-6.2-sol",
+    );
     assert.deepEqual(errors, []);
     console.log("Studio browser checks passed");
   } finally {

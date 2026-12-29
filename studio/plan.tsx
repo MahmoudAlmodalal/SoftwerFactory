@@ -15,6 +15,7 @@ import {
   Diff,
   api,
 } from "./shared";
+import { ModelField, RefreshModels } from "./models";
 
 export function Team() {
   const { doc, meta, t, edit, plan } = useStudio();
@@ -27,7 +28,25 @@ export function Team() {
       d.studio ??= {};
       set((d.routing ??= {}), k, v);
     });
-  const models = { ...prefs.models, ...doc.routing?.models };
+  const models = prefs.models;
+  function exclusion(h: string) {
+    if (!allowed.includes(h)) return t("معطّل", "Disabled");
+    if (!team.detected.includes(h))
+      return t("لم يتم العثور على الأداة", "Tool not detected");
+    if (prefs.unavailable?.includes(h))
+      return t("غير متاح حسب الإعدادات", "Unavailable in settings");
+    const catalog = meta.modelCatalog?.[h];
+    if (catalog?.required && !models[h])
+      return t("اختر موديلًا", "Select a model");
+    if (catalog && models[h] && !catalog.models.includes(models[h])) {
+      return t("الموديل غير موجود في القائمة", "Model missing from catalog");
+    }
+    if (!team.ranked.includes(h))
+      return t("خارج ترتيب المعاينة", "Outside preview ranking");
+    return "";
+  }
+  const reasons = Object.fromEntries(hosts.map((h) => [h, exclusion(h)]));
+  const eligible = hosts.filter((h) => !reasons[h]);
   function select(h: string) {
     const enabled = allowed.includes(h);
     edit((d) => {
@@ -36,8 +55,12 @@ export function Team() {
       d.routing.allowed = enabled
         ? allowed.filter((x) => x !== h)
         : allowed.concat(h);
-      if (enabled) {
+      if (enabled && d.routing.models?.[h]) {
+        (d.routing.inactive_models ??= {})[h] = d.routing.models[h];
         delete d.routing.models?.[h];
+      } else if (!enabled && d.routing.inactive_models?.[h]) {
+        (d.routing.models ??= {})[h] = d.routing.inactive_models[h];
+        delete d.routing.inactive_models[h];
       }
     });
   }
@@ -45,6 +68,7 @@ export function Team() {
     <>
       <section>
         <h3>{t("ترتيب الوكلاء والموديلات", "Agent order and models")}</h3>
+        <RefreshModels />
         {hosts.map((h, i) => (
           <div className="line row" key={h}>
             <label className="check grow">
@@ -56,16 +80,17 @@ export function Team() {
               <b>{h}</b>
             </label>
             <small>
-              {team.detected.includes(h)
-                ? t("موجود", "Detected")
-                : t("غير متوفر", "Unavailable")}
+              {!allowed.includes(h)
+                ? reasons[h]
+                : reasons[h]
+                  ? t("مستبعد من التوزيع · ", "Excluded · ") + reasons[h]
+                  : t("متاح لتوزيع الأدوار", "Eligible for assignment")}
             </small>
             {allowed.includes(h) && (
               <>
                 {meta.modelHosts.includes(h) && (
-                  <Field
-                    label={t("الموديل", "Model")}
-                    ltr
+                  <ModelField
+                    host={h}
                     value={models[h]}
                     on={(v) =>
                       update("models", {
@@ -93,32 +118,51 @@ export function Team() {
         ))}
         <p>
           {t(
-            "وجود الأداة على الجهاز لا يعني وجود اتصال أو إذن تشغيل.",
-            "Detection does not confirm a connection or permission to run.",
+            "التوزيع للتخطيط فقط. لم يتم التحقق من الاشتراك أو الاتصال أو إذن التشغيل.",
+            "Assignments are for planning only. Subscription, connectivity and permission to run are unverified.",
           )}
         </p>
       </section>
       <section>
         <h3>{t("توزيع الأدوار", "Role assignments")}</h3>
         <div className="grid">
-          {team.roles.map((r: Doc) => (
-            <Field
-              key={r.role}
-              label={r.role + " → " + (r.tool || "—")}
-              options={meta.hosts}
-              value={prefs.assign?.[r.role]}
-              on={(v) =>
-                update("assign", {
-                  ...doc.routing?.assign,
-                  [r.role]: v || undefined,
-                })
-              }
-            />
-          ))}
+          {team.roles.map((r: Doc) => {
+            const requested = prefs.assign?.[r.role];
+            const label =
+              r.role + " → " + (eligible.includes(r.tool) ? r.tool : "—");
+            return (
+              <label className="field" key={r.role}>
+                <span>{label}</span>
+                <select
+                  aria-label={label}
+                  value={requested || ""}
+                  onChange={(e) =>
+                    update("assign", {
+                      ...doc.routing?.assign,
+                      [r.role]: e.target.value || undefined,
+                    })
+                  }
+                >
+                  <option value="">{t("تلقائي", "Automatic")}</option>
+                  {requested && !eligible.includes(requested) && (
+                    <option value={requested} disabled>
+                      {requested} · {t("غير متاح", "Unavailable")}
+                    </option>
+                  )}
+                  {eligible.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
         </div>
         {plan.studio?.fallbacks.map((f: Doc) => (
           <p key={f.role}>
-            {f.role} · {f.requested} →{" "}
+            {f.role} · {f.requested}{" "}
+            {t("غير متاح. البديل المقترح", "unavailable. Suggested fallback")} ·{" "}
             {f.suggested || t("بلا بديل", "No fallback")}
           </p>
         ))}
