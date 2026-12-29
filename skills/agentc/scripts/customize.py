@@ -383,23 +383,33 @@ def finish(plan, config, info, entries):
     plan["studio"] = info
 
 
+def overlay_agent(base, layer):
+    """A model inherits only while the effective host remains unchanged."""
+    effective = {**base, **layer}
+    if effective.get("host") != base.get("host") and "model" not in layer:
+        effective.pop("model", None)
+    return effective
+
+
 def validate_models(plan, home, studio):
     prefs = plan["answers"].get("routing", {})
     check(isinstance(prefs, dict) and isinstance(prefs.get("models", {}), dict), "Invalid routing models")
     for host, model in prefs.get("models", {}).items():
         model_catalog.validate_model(host, model, home)
 
+    def validate_agent(agent):
+        host, model = agent.get("host"), agent.get("model")
+        if host or model:
+            model_catalog.validate_model(host, model if model != "" else None, home)
+
     agents = studio.get("agents", {})
     overrides = studio.get("agentOverrides", {})
-    hosts = {}
+    profiles = {}
     for key in agents.keys() | overrides.keys():
         agent, override = agents.get(key, {}), overrides.get(key, {})
         check(isinstance(agent, dict) and isinstance(override, dict), "Invalid agent")
-        host = hosts[key] = override.get("host", agent.get("host"))
-        inherited = agent.get("model") if host == agent.get("host") else None
-        model = override.get("model", inherited)
-        if model:
-            model_catalog.validate_model(host, model, home)
+        profiles[key] = overlay_agent(agent, override)
+        validate_agent(profiles[key])
 
     graphs = [studio.get("workflow", {})]
     while graphs:
@@ -407,9 +417,10 @@ def validate_models(plan, home, studio):
             check(isinstance(node, dict), "Invalid workflow node")
             if node.get("kind") == "group" and isinstance(node.get("graph"), dict):
                 graphs.append(node["graph"])
-            if node.get("kind") in ("agent", "review") and node.get("model"):
-                host = node.get("host") or hosts.get(node.get("agent"))
-                model_catalog.validate_model(host, node["model"], home)
+            if node.get("kind") in ("agent", "review"):
+                key = node.get("agent", "")
+                check(isinstance(key, str), "Invalid agent")
+                validate_agent(overlay_agent(profiles.get(key, {}), node))
 
 
 def team(plan, home):

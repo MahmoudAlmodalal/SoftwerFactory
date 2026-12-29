@@ -74,6 +74,25 @@ class Studio(unittest.TestCase):
             with self.subTest(patch=patch), self.assertRaisesRegex(ValueError, "codex"):
                 self.write("save", doc=dict(doc, studio={**doc["studio"], **patch}))
 
+    def test_switching_hosts_requires_a_model_on_overrides_and_nested_stages(self):
+        doc = self.project()
+        studio = doc["studio"]
+        studio["agents"] = {"dev": {"host": "claude", "model": "sonnet"}}
+        stage = {"kind": "review", "agent": "dev", "host": "opencode"}
+        group = {"kind": "group", "graph": {"nodes": [stage]}}
+        for settings in (
+            {"agentOverrides": {"dev": {"host": "agy"}}},
+            {"workflow": {"nodes": [{"kind": "group", "graph": {"nodes": [group]}}]}},
+        ):
+            with self.subTest(settings=settings), self.assertRaisesRegex(ValueError, "model"):
+                self.write("save", doc=dict(doc, studio={**studio, **settings}))
+        self.assertFalse(self.w.state()["saved"])
+        studio["agentOverrides"] = {"dev": {"host": "agy", "model": "gemini-4-neon-low"}}
+        stage["host"] = "agy"
+        studio["workflow"] = {"nodes": [group]}
+        self.write("save", doc=doc)
+        self.assertEqual(self.w.state()["saved"]["studio"], studio)
+
     def test_refresh_lists_models_without_mutating_draft(self):
         self.write("draft", doc=self.project())
         before = self.w.state()

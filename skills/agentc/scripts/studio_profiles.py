@@ -10,7 +10,7 @@ from stat import S_ISREG
 import model_catalog
 import studio_permissions
 import workflow
-from customize import ID, check, keys, strings
+from customize import ID, check, keys, overlay_agent, strings
 
 KINDS = ("agents", "prompts", "teams", "elements")
 
@@ -61,19 +61,18 @@ def resolve(config, node):
     variables = {}
     for layer in [*layers, node]:
         _agent_fields(layer, key)
-        if "host" in layer and layer["host"] != result.get("host"):
-            result.pop("model", None)
         if layer.get("prompt"):
             result.pop("promptId", None)
         if layer.get("promptId"):
             result.pop("prompt", None)
         variables.update(layer.get("variables", {}))
         if layer is node:
-            result.update(node)
+            result = overlay_agent(result, node)
             perms = node.get("agentPermissions", {})
         else:
-            result.update(
-                {k: layer[k] for k in AGENT_FIELDS - {"permissions"} if k in layer}
+            result = overlay_agent(
+                result,
+                {k: layer[k] for k in AGENT_FIELDS - {"permissions"} if k in layer},
             )
             perms = layer.get("permissions", {})
         studio_permissions.validate(perms)
