@@ -1,0 +1,13 @@
+.permission-center {
+  overflow-wrap: anywhere;
+}
+.permission-center bdi {
+  white-space: pre-wrap;
+}
+.permission-inspector {
+  margin-block: 12px;
+}
+.permission-inspector .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  margin-top: 12px;
+}
