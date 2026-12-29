@@ -10,6 +10,11 @@
 
 ### تحقق النسخة المرشحة
 
+يعرض هذا السجل متطلبات المسار الأصلي. يظل اختبار Claude الحي مؤجلاً.
+لمسار Antigravity وCodex المنفصل راجع [التجارب الخاضعة للإشراف](pilots.md).
+تغطي [اختبارات التسليم](../tests/test_demo_delivery.py) تشغيل تطبيقين محليين
+وإعادة الجدولة والاستعادة ومراقبة الأعطال. لا تُغلق هذه الاختبارات شروط التشغيل الخارجي.
+
 بقيت 40 مهمة بانتظار التحقق الحي، وتغطي الاختبارات المحلية 51 مهمة أخرى. لا يغيّر الاختبار المحلي صفة الدليل المطلوب. راجع [المضيفين](../tests/test_host_cli.py)، [المقابلة](../tests/test_interview_handoff.py)، [فحوص المرشح](../tests/test_quality_cli.py)، [المقارنة](../tests/test_benchmark_cli.py)، [المشروعين](../tests/test_pilots.py) و[سجل الأدلة](../tests/test_evidence.py). يتطلب إغلاق كل مجموعة [إيصالات مستقلة](qualification.md) تخص الحزمة ونسخة المصدر.
 
 ## [#1](https://github.com/MahmoudAlmodalal/SoftwerFactory/issues/1) AC-01 · Complete the project interview and adopt existing codebases

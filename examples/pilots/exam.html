@@ -9,11 +9,18 @@ main{max-width:36rem;margin:6vh auto;padding:clamp(1rem,5vw,3rem);background:whi
 h1{font-size:1.65rem;margin:0}label,textarea{display:block}
 textarea,button{font:inherit;box-sizing:border-box;border-radius:.5rem;padding:.7rem 1rem}
 textarea{width:100%;margin:1rem 0;border:1px solid #537380}
-button{background:#136256;color:white;border:0;cursor:pointer}
+button{background:#136256;color:white;border:0;cursor:pointer;font-weight:bold;min-width:10rem}
+button:disabled{opacity:.7;cursor:default}
+.meta{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;color:#285562;font-size:.95rem}
+.meta strong{background:#e3f5ee;padding:.25rem .8rem;border-radius:2rem;color:#136256}
+main{border-radius:1.2rem;box-shadow:0 8px 34px #1637480b}
+small{color:#365567}
 :focus-visible{outline:3px solid #bf6628;outline-offset:3px}
 </style>
 <main>
+<div class="meta"><strong>علوم النبات</strong><span id="connection"></span></div>
 <h1>امتحان العلوم</h1><p>المحاولة الأولى · سؤال واحد</p>
+<p id="deadline"></p>
 <label for="answer">ما دور الجذور في حياة النبات؟</label>
 <textarea id="answer" rows="5" maxlength="1500"></textarea>
 <button id="send">تسليم الإجابة</button>
@@ -26,6 +33,12 @@ const send = document.querySelector("#send");
 const message = document.querySelector("#message");
 const key = "exam-1.attempt-1";
 navigator.serviceWorker.register("/sw.js");
+function connection(){
+  document.querySelector("#connection").textContent=navigator.onLine?"متصل":"دون اتصال";
+}
+connection();
+window.addEventListener("online", connection);
+window.addEventListener("offline", connection);
 answer.value = localStorage.getItem(key) || "";
 answer.oninput = () => {
   localStorage.setItem(key, answer.value);
@@ -59,14 +72,36 @@ async function submit() {
     send.disabled = false;
   }
 }
-function resume() {
+async function resume() {
   const receipt = localStorage.getItem(key + ".receipt");
   if (receipt) {
     const submitted = JSON.parse(receipt);
     answer.value = submitted.text;
-    display(submitted.status);
+    answer.disabled=send.disabled=true;
+    message.textContent="بانتظار التحقق من إيصال التسليم";
+  } else if (localStorage.getItem(key + ".pending")) {
+    return submit();
   }
-  else if (localStorage.getItem(key + ".pending")) submit();
+  try {
+    const response=await fetch("/status",{cache:"no-store"});
+    if(!response.ok)return;
+    const info=await response.json();
+    const stamp=new Date(info.deadline*1000).toLocaleString("ar");
+    document.querySelector("#deadline").textContent=info.closed?
+      "انتهى الوقت. يمكنك الإرسال للمراجعة.":"آخر موعد للتسليم · "+stamp;
+    if(localStorage.getItem(key+".pending")||receipt!==localStorage.getItem(key+".receipt"))return;
+    if(info.outcome){
+      if(!receipt)answer.value="";
+      display(info.outcome);
+    }else if(receipt){
+      localStorage.setItem(key,answer.value);
+      localStorage.removeItem(key+".receipt");
+      answer.disabled=send.disabled=false;
+      message.textContent="لم يجد الخادم الإيصال. راجع الإجابة وأعد التسليم.";
+    }
+  } catch {
+    // A cached receipt stays provisional until the server responds.
+  }
 }
 send.onclick = submit;
 window.addEventListener("online", resume);

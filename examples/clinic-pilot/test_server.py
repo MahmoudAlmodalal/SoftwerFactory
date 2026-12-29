@@ -87,3 +87,30 @@ class ClinicTests(unittest.TestCase):
         self.assertEqual(self.a.request("cancel", {"id": True})[0], 400)
         self.assertEqual(self.a.request("retry", {"owner": "other"})[0], 400)
         self.assertEqual(len(self.a.request()[1]["slots"]), 16)
+
+    def test_reschedule_is_atomic_private_and_idempotent(self):
+        original = self.a.request("book", {"slot": "09:00"})[1]["bookings"][0]
+        self.a.request("retry", {})
+        self.b.request("book", {"slot": "10:00"})
+        change = dict(original, slot="10:00")
+        self.assertEqual(self.b.request("reschedule", change)[0], 403)
+        self.assertEqual(self.a.request("reschedule", dict(change, id=True))[0], 400)
+        code, same = self.a.request("reschedule", change)
+        self.assertEqual((code, same["reminders"]), (409, [original]))
+        change["slot"] = "10:30"
+        code, moved = self.a.request("reschedule", change)
+        self.assertEqual((code, moved["bookings"], moved["reminders"]), (200, [change], []))
+        self.assertIn("09:00", moved["slots"])
+        self.a.request("retry", {})
+        self.assertEqual(self.a.request("reschedule", change)[1]["reminders"], [change])
+
+    def test_competing_moves_preserve_losing_booking(self):
+        def move(browser, old):
+            booking = browser.request("book", {"slot": old})[1]["bookings"][0]
+            start.wait(timeout=5)
+            status, result = browser.request("reschedule", dict(booking, slot="11:00"))
+            self.assertEqual(result["bookings"][0]["slot"], "11:00" if status == 200 else old)
+            return status
+        start = threading.Barrier(2)
+        with ThreadPoolExecutor(2) as pool:
+            self.assertCountEqual(pool.map(move, [self.a, self.b], ["09:00", "09:30"]), [200, 409])

@@ -161,3 +161,28 @@ class Ledger(unittest.TestCase):
         self.write_pins()
         with self.assertRaises(KeyError):
             self.open().read()
+
+    def test_available_profile_cannot_satisfy_original_or_cross_sign_hosts(self):
+        checks, tasks = qualify.profile_requirements("available-hosts")
+        ledger = evidence.Registry(qualify.ROOT, self.digest, self.commit, checks, tasks,
+                                   profile="available-hosts")
+        self.assertNotEqual(ledger.db, self.ledger.db)
+        self.assertNotIn("T39", tasks["live-host-validation"])
+        self.assertNotIn("T81", tasks["subscription-benchmark"])
+        self.assertIn("T39", qualify.TASKS["live-host-validation"])
+        for group in checks:
+            data = json.loads(self.summary(group, "supervised"))
+            data.update(profile="available-hosts", hosts=["agy", "codex"],
+                        artifacts={key: hashlib.sha256(key.encode()).hexdigest() for key in tasks[group]})
+            if group == "subscription-benchmark":
+                data["decision"] = "MEASURED"
+            summary = evidence.canonical(data)
+            envelope = self.receipt(group, summary, mode="supervised", profile="available-hosts",
+                                    hosts=["agy", "codex"], tasks=tasks[group],
+                                    checks=dict.fromkeys(checks[group], True))
+            with self.assertRaises(ValueError):
+                self.ledger.record(envelope, summary)
+            with self.assertRaises(ValueError):
+                ledger.record(envelope.replace(b'"agy"', b'"other"'), summary)
+            ledger.record(envelope, summary)
+        self.assertEqual(set(ledger.read()), set(checks))

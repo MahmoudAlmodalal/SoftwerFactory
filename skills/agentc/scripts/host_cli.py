@@ -155,10 +155,47 @@ def select(args):
                           for a in selected])
 
 
+def configure(project):
+    """Use the existing discovery save path without granting execution rights."""
+    choices = [
+        ("Antigravity · Gemini Neon", "agy:gemini-4-neon-low"),
+        ("Codex", "codex"),
+        ("OpenCode · MiMo Free", "opencode:opencode/mimo-v2.6-flash-free"),
+        ("OpenCode · DeepSeek Free", "opencode:opencode/deepseek-v4.1-flash-free"),
+        ("Claude Code", "claude"),
+    ]
+    for i, (label, value) in enumerate(choices, 1):
+        print(f"{i}. {label}   {value}")
+    raw = input("اختر بالترتيب أرقاماً أو أسماء وكيل:موديل مفصولة بفواصل، أو اتركها فارغة للإلغاء\n")
+    if not raw.strip():
+        return 0
+    args = []
+    seen = set()
+    for value in raw.replace("،", ",").split(","):
+        value = value.strip()
+        if value.isdecimal() and 1 <= int(value) <= len(choices):
+            value = choices[int(value)-1][1]
+        host, _ = agent_choice(value)
+        if host in seen:
+            raise ValueError("اختر نموذجاً واحداً لكل وكيل")
+        seen.add(host)
+        args.extend(["--agent", value])
+    print("اختيار التخطيط فقط", ", ".join(args[1::2]))
+    if input("لحفظ الاختيار اكتب نعم: ").strip() != "نعم":
+        return 0
+    import sys
+    subprocess.run([sys.executable, "-B", Path(__file__).with_name("agentc.py"),
+                    "--project", project, *args, "--save"], check=True, stdout=subprocess.DEVNULL)
+    print("تم حفظ ترتيب الوكلاء دون تشغيل أي مهمة.")
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="agentc")
     commands = parser.add_subparsers(dest="action", required=True)
     hosts = commands.add_parser("hosts").add_subparsers(dest="report", required=True)
+    wizard = hosts.add_parser("configure", help="اختيار الوكلاء والموديلات وترتيبهم")
+    wizard.add_argument("--project", type=Path, default=Path.cwd())
     probe = hosts.add_parser("probe", help="Send a fixed synthetic request only")
     probe.add_argument("--agent", required=True, type=agent_choice, metavar="HOST:MODEL")
     probe.add_argument("--json", action="store_true")
@@ -176,6 +213,11 @@ def main(argv):
                              type=str if option == "actor" else Path)
         cmd.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.action == "hosts" and args.report == "configure":
+        try:
+            return configure(args.project)
+        except (argparse.ArgumentTypeError, ValueError, EOFError, subprocess.SubprocessError):
+            parser.error("لم يتم حفظ الاختيار. تحقّق من المشروع والوكيل والموديل.")
     try:
         if args.action == "hosts" and args.report == "probe":
             from host_probe import probe as check_host

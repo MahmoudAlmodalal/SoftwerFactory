@@ -15,6 +15,9 @@
 
 ## Operator procedure
 
+The default profile is `original`. See [supervised pilots](pilots.md) for
+the independent `available-hosts` evidence ledger. Neither profile publishes a release.
+
 Use a reviewed checkout with a clean Git worktree and trusted system Git at `/usr/bin/git`. Run as the dedicated coordinator user, with the factory and evidence directory outside all worker write scopes. Use an isolated trusted Python environment. The installed client snapshot supports interviews. Run distribution commands from the full checkout. An unpacked ZIP can rehearse and be installed, but lacks Git provenance. Use `sh agentc` if the unpacker drops executable permissions.
 
 Install the optional Python package `cryptography>=41` in the coordinator environment to verify Ed25519 signatures. Provision a private directory named `.agentc-qualification` in the coordinator's OS account home (mode 0700), with a private `keys.json` (0600). The CLI will not provision trust. The keyring maps `author` and `reviewer` separately to canonical lower-case account IDs and their 32-byte public keys in hex. One example shape is `{"author":{"runner":"<hex>"},"reviewer":{"alice":"<hex>"},"owner":"alice"}`. Bind distinct keys to independently authenticated people or services. Keep signing keys out of the checkout, CLI and worker environment. For protected updates, set `owner` to the designated reviewer's account ID. Without this field, protected update receipts are rejected. Changing the owner invalidates prior protected update receipts from other reviewers. Revoke a key by removing its entry. All signatures are rechecked on read.
