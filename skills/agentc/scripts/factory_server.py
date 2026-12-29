@@ -98,8 +98,18 @@ class Store:
         with closing(self.connect()) as db, db:
             if path == "/api/reports" and method == "GET":
                 db.execute("BEGIN")
-                reports = [dict(item, count=db.execute("SELECT COUNT(*) FROM " +
-                           table(item["entity"])).fetchone()[0]) for item in self.schema["reports"]]
+                reports = []
+                for item in self.schema["reports"]:
+                    name = table(item["entity"])
+                    count = db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
+                    metrics = []
+                    for field in self.entities[item["entity"]]["fields"]:
+                        if field["type"] == "number":
+                            column = identifier(field["name"])
+                            row = db.execute(f"SELECT COUNT({column}), AVG({column}), SUM({column}) "
+                                             f"FROM {name}").fetchone()
+                            metrics.append(dict(label=field["label"], count=row[0], average=row[1], total=row[2]))
+                    reports.append(dict(item, count=count, metrics=metrics))
                 return 200, {"reports": reports}
             match = re.fullmatch(r"/api/records/([a-z0-9_]+)(?:/([1-9][0-9]{0,15}))?", path)
             if not match or match[1] not in self.entities:

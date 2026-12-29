@@ -310,6 +310,9 @@ def projection(proposal):
 
 
 def request(root, home, action, data):
+    if action.startswith("factory.records."):
+        import factory_project
+        return factory_project.request(root, action, data)
     check(action != "factory.agents" or data.get("forms") is None, "Custom forms are for offline builds")
     assets = sources(data.get("forms"))
     plan = plan_goal(data.get("goal"), assets)
@@ -334,6 +337,7 @@ def cli(args):
     parser.add_argument("goal")
     parser.add_argument("--project", type=Path, default=Path.cwd())
     mode = parser.add_mutually_exclusive_group()
+    parser.add_argument("--fullstack", action="store_true", help="Generate a standalone local Python + SQLite app")
     parser.add_argument("--parallel", type=int, choices=range(1, 5), default=3)
     mode.add_argument("--history", action="store_true")
     mode.add_argument("--status", action="store_true")
@@ -343,6 +347,7 @@ def cli(args):
     parser.add_argument("--tokens", type=int, help="Total agent token ceiling")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--ollama", metavar="MODEL", help="Plan with an installed local model")
+    source.add_argument("--domain-spec", type=Path, help="Validated relational schema for --fullstack")
     source.add_argument("--forms", type=Path, help="Compile a validated JSON form specification")
     source.add_argument("--generate-forms", metavar="MODEL", help="Design forms with a local Ollama model")
     source.add_argument("--features", type=Path, help="Import and validate a model-produced feature plan")
@@ -359,6 +364,13 @@ def cli(args):
     check(not opts.install_approved or opts.agents, "Use --install-approved with --agents")
     check(not opts.mcp_spec or opts.agents, "Use --mcp-spec with --agents")
     check(not opts.approve_mcp or opts.mcp_spec, "Missing server specification")
+    check(opts.fullstack or not opts.domain_spec, "Use --domain-spec with --fullstack")
+    if opts.fullstack:
+        import factory_project
+        check(not (opts.agents or opts.forms or opts.features or opts.generate_forms or opts.tokens is not None
+                   or opts.mode != "balanced"), "Fullstack builds accept --domain-spec or --ollama")
+        print(agentc.dump(factory_project.cli(opts.project.resolve(strict=True), opts)))
+        return
     check(opts.agents or not (opts.ollama or opts.features or opts.tokens is not None or opts.mode != "balanced"),
           "Planning options require --agents")
     check(opts.tokens is None or opts.tokens > 0, "Expected a positive token ceiling")

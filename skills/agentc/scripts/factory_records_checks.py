@@ -65,6 +65,9 @@ class Records(unittest.TestCase):
         reports = self.store.request("viewer", "GET", "/api/reports", {})[1]["reports"]
         self.assertEqual(len(reports), len(schema["reports"]))
         self.assertTrue(all(row["count"] == 1 for row in reports))
+        for report in reports:
+            for metric in report["metrics"]:
+                self.assertEqual((metric["count"], metric["average"], metric["total"]), (1, 10, 10))
         for key in reversed(ids):
             path = "/api/records/" + key + "/" + str(ids[key])
             self.assertEqual(self.store.request("admin", "DELETE", path, {})[0], 200)
