@@ -50,7 +50,7 @@ small,.muted,footer{color:var(--sub);font-size:14px}
 .primary:hover:not(:disabled){background:#005047}
 .primary:disabled{background:#e5ece9;color:#57706c;opacity:1}
 .count{background:var(--mint);color:var(--accent);border-radius:20px;padding:1px 11px;font-weight:bold}
-.booking{margin:13px 0;padding:13px;background:#f5f9f8;border-radius:13px}
+.booking{margin:13px 0;padding:13px;background:#f5f9f8;border-radius:13px;flex-wrap:wrap;gap:6px}
 .booking time{font-size:21px;font-weight:bold;font-family:Arial,sans-serif}
 .cancel{color:#a33437;font-size:14px;padding:5px 10px;border:1px solid #ebd0d2;background:white}
 .cancel:hover{background:#ffeded}
@@ -94,7 +94,9 @@ footer{text-align:center;padding:26px 0}
 <div class="date row"><span class="iconbox"><svg class="icon" aria-hidden="true"><use href="#calendar"/></svg></span><div><strong>الثلاثاء، ٢٢ أكتوبر</strong><small>يوم تجريبي واحد</small></div></div>
 <div class="row between"><h3>اختر وقتاً</h3><small>بنظام ٢٤ ساعة</small></div>
 <div class="slots" id="slots" data-testid="slots" role="group" aria-label="أوقات الزيارة"><span class="empty">جارٍ تحميل الأوقات…</span></div>
+<p id="moving" role="status"></p>
 <button id="confirm" data-testid="confirm" class="primary" disabled>تأكيد الحجز</button>
+<button id="back" class="link" hidden>الاحتفاظ بالموعد الأصلي</button>
 </section>
 <aside class="card"><div class="row between"><h2>حجوزاتي</h2><span class="count" id="count">–</span></div>
 <div id="bookings" data-testid="bookings"></div>
@@ -109,7 +111,7 @@ footer{text-align:center;padding:26px 0}
 <script>
 'use strict';
 const el = id => document.getElementById(id);
-let state = null, selected = null, busy = false;
+let state = null, selected = null, busy = false, moving = null;
 function notify(text,error=false){
   el('message').textContent=text;
   el('feedback').classList.toggle('error',error);
@@ -124,10 +126,13 @@ function make(tag,cls,text,test){
 }
 function controls(){
   el('confirm').disabled=busy||!selected;
-  el('confirm').textContent=selected?'تأكيد الحجز · '+selected:'تأكيد الحجز';
+  el('confirm').textContent=(moving?'تأكيد تغيير الموعد':'تأكيد الحجز')+(selected?' · '+selected:'');
+  el('moving').textContent=moving?'اختر وقتاً جديداً بدلاً من '+moving.slot+'، ثم أكّد التغيير.':'';
+  el('back').hidden=!moving;
+  el('back').disabled=busy;
   el('refresh').disabled=busy;
   el('retry').disabled=busy||!state;
-  document.querySelectorAll('.slot,.cancel').forEach(btn=>{
+  document.querySelectorAll('.slot,.cancel,.move').forEach(btn=>{
     btn.disabled=busy;
     if(btn.classList.contains('slot'))btn.setAttribute('aria-pressed',String(selected===btn.textContent));
   });
@@ -137,6 +142,9 @@ function render(){
   times.replaceChildren();bookings.replaceChildren();reminders.replaceChildren();
   if(!state){times.append(make('p','empty','تعذّر عرض الأوقات. اضغط تحديث للمحاولة.'));return}
   if(!state.slots.includes(selected))selected=null;
+  if(moving&&!state.bookings.some(b=>b.id===moving.id&&b.slot===moving.slot)){
+    moving=null;selected=null;
+  }
   for(const slot of state.slots){
     const btn=make('button','slot',slot,'slot-'+slot);
     btn.onclick=()=>{selected=slot;notify('');controls()};
@@ -149,7 +157,13 @@ function render(){
     const cancel=make('button','cancel','إلغاء الحجز','cancel-'+id);
     cancel.setAttribute('aria-label','إلغاء حجز الساعة '+slot);
     cancel.onclick=()=>request('cancel',{id},'تم إلغاء حجز الساعة '+slot+' وإتاحة الموعد من جديد.');
-    row.append(make('time','',slot),cancel);bookings.append(row);
+    const move=make('button','link move','تغيير الموعد','move-'+id);
+    move.setAttribute('aria-label','تغيير موعد الساعة '+slot);
+    move.onclick=()=>{
+      moving={id,slot};selected=null;notify('');controls();
+      (times.querySelector('button')||el('back')).focus();
+    };
+    row.append(make('time','',slot),move,cancel);bookings.append(row);
   }
   if(!bookings.childElementCount)bookings.append(make('p','empty','لا توجد حجوزات لديك حالياً.'));
   el('reminder-status').textContent=state.bookings.length>state.reminders.length
@@ -170,7 +184,7 @@ async function request(action,payload,success){
       state=await res.json();
     }else if(res.ok){
       state=await res.json();
-      if(action==='book')selected=null;
+      if(action==='book'||action==='reschedule'){selected=null;moving=null}
       notify(success);
     }else throw Error();
   }catch{
@@ -179,7 +193,12 @@ async function request(action,payload,success){
 }
 el('clear').onclick=()=>notify('');
 el('refresh').onclick=()=>request('state',null,'تم تحديث المواعيد.');
-el('confirm').onclick=()=>selected&&request('book',{slot:selected},'تم تأكيد حجزك الساعة '+selected+'.');
+el('back').onclick=()=>{moving=null;selected=null;controls();notify('')};
+el('confirm').onclick=()=>{
+  if(!selected)return;
+  if(moving)return request('reschedule',{id:moving.id,slot:selected},'تم تغيير موعدك إلى '+selected+'.');
+  return request('book',{slot:selected},'تم تأكيد حجزك الساعة '+selected+'.');
+};
 el('retry').onclick=()=>request('retry',{},'تمت إعادة المحاولة وتحديث التذكيرات.');
 request('state',null,'');
 </script>

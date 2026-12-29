@@ -2,6 +2,10 @@
 
 ## v1.0.0-rc.1 candidate · Unreleased
 
+- Added interactive agent selection and supervised synthetic proposals with explicit batch approval, measured usage and independent signed verdicts. The original strict workflow and qualification profile remain separate.
+- Added loopback clinic rescheduling and offline exam delivery with instance health checks, scoped monitoring, SQLite snapshots and restore. Existing demo databases retain their schema. Stop the processes and restore the matching backup before downgrading.
+- Added the optional available-hosts review profile for Antigravity and Codex. It cannot approve a production release.
+
 - Preview installation changes and reject blocked paths before writing. Exercise cross-host gallery export, two local recovery journeys and protected factory reviews. See [journey results](docs/journey-validation.md) and [license review](docs/license-review.md).
 - Detect writes during benchmark previews. The suite digest changed. Review and approve the new proposal before collecting measurements.
 - Added Arabic and JSON factory diagnostics, guarded dispatch and resumption, scoped file creation, tracker status, local candidate verification, benchmark queuing and signed release qualification.

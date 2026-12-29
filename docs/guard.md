@@ -67,8 +67,10 @@ return the stream ending in a successful result with measured usage. For
 OpenCode, require an independently verified free model with `auth="free"`
 instead of subscription authentication. Restrict the process to that model
 and refuse paid fallback. The suffix `-free` alone cannot establish eligibility.
-Both require guarded launch. The separate `hosts probe` command accepts only
-a built-in synthetic request and grants no dispatch permission.
+Both require guarded launch for project work. The separate `hosts probe` and
+[`pilot`](pilots.md) commands use fixed synthetic prompts only. They grant
+no dispatch permission. Supervised experiments measure usage after a request
+and are ineligible for strict release evidence.
 
 The in-memory ticket expires after 30 seconds and is consumed on the first launch attempt. The backend must independently reject replay across processes, expire unused tickets and stop all descendants on timeout or loss of the parent. Never log prompts, raw replies, credentials or tickets. If the backend cannot prove final usage, the runner holds the reservation for [reconciliation](subscriptions.md). The same applies to a mismatched digest, malformed output or disagreement with the host's measured usage.
 
