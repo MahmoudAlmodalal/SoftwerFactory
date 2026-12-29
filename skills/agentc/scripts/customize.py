@@ -15,6 +15,13 @@ LABELS = {
     **interview.CONDITIONAL,
 }
 SECTIONS = {"questions", "rules", "routing", "preferred", "signals"}
+# Project-local configuration is versioned with answers, never implicitly
+# exported to a personal interview template or used as an execution grant.
+PROJECT_FIELDS = {
+    "workflow": dict, "permissions": dict, "agents": dict, "elements": dict,
+    "board": dict, "github": dict, "checks": list, "prompts": dict,
+    "teams": dict, "agentOverrides": dict,
+}
 
 
 def check(value, message):
@@ -36,7 +43,10 @@ def strings(value):
 
 
 def settings(studio):
-    keys(studio, SECTIONS | {"template", "exclude"})
+    keys(studio, SECTIONS | {"template", "exclude"} | set(PROJECT_FIELDS))
+    for key, expected in PROJECT_FIELDS.items():
+        if key in studio:
+            check(isinstance(studio[key], expected), "Invalid Studio field " + key)
     base = studio.get("template", {})
     if base:
         keys(base, {"name", "version", "settings"})
