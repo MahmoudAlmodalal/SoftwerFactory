@@ -470,6 +470,25 @@ textarea[dir="ltr"] {
 .line > .field {
   min-width: 120px;
 }
+.line.row.agent-choice {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr) 78px;
+  grid-template-areas: "host model order" "hint model order";
+  align-items: center;
+  gap: 3px 16px;
+}
+.agent-choice .check { grid-area: host; }
+.agent-choice small { grid-area: hint; }
+.agent-choice .model-choice { grid-area: model; }
+.agent-choice .actions { grid-area: order; justify-content: end; }
+.model-choice select { text-overflow: ellipsis; }
+@media (max-width: 820px) {
+  .line.row.agent-choice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "host order" "hint order" "model model";
+  }
+  .agent-choice .model-choice { margin-top: 6px; }
+}
 .grid + .grid,
 .field + .field:not(.grid *, .line *),
 .body,

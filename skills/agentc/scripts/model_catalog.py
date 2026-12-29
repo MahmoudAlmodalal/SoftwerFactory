@@ -11,20 +11,7 @@ import time
 import subscription
 from subscription_runner import _invoke
 
-FALLBACK = {
-    "codex": [
-        "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra",
-        "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna",
-    ],
-    "claude": ["sonnet", "opus", "haiku"],
-    "opencode": ["opencode/mimo-v2.6-flash-free", "opencode/deepseek-v4.1-flash-free"],
-    "agy": [
-        f"gemini-{family}-{effort}"
-        for family in ("4-neon", "4-hydrogen", "4-carbon", "helium")
-        for effort in ("low", "medium", "high", "xhigh")
-        if (family, effort) != ("4-carbon", "xhigh")
-    ] + ["gemini-pro-orchestrator", "gemini-pro-orchestrator-neon"],
-}
+FALLBACK = json.loads(Path(__file__).with_name("model_defaults.json").read_text(encoding="utf-8"))
 
 
 def _choices(host, values):

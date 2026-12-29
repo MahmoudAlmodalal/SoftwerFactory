@@ -1,15 +1,28 @@
 import { useState } from "react";
 import { Doc, useStudio } from "./shared";
+import defaults from "../skills/agentc/scripts/model_defaults.json";
+
+// A running Studio can serve new browser assets before its Python process restarts.
+export function modelList(meta: Record<string, any>, host: string) {
+  const current = meta.modelCatalog?.[host];
+  if (current?.models?.length) return current;
+  if (!Object.hasOwn(defaults, host)) return undefined;
+  return {
+    models: defaults[host as keyof typeof defaults],
+    required: host === "agy" || host === "opencode",
+    source: "fallback",
+  };
+}
 
 export function RefreshModels() {
   const { t, meta, refreshModels } = useStudio();
   const [status, setStatus] = useState("");
   if (!meta.modelCatalog)
     return (
-      <p role="alert">
+      <p role="status">
         {t(
-          "أعد تشغيل Studio لتحميل قوائم النماذج",
-          "Restart Studio to load model lists",
+          "اختر من القائمة الاحتياطية. لتحديثها من الأدوات المثبّتة، أعد تشغيل Studio.",
+          "Choose a model below. Restart Studio to refresh the lists from installed tools.",
         )}
       </p>
     );
@@ -64,20 +77,22 @@ export function ModelField({
   value,
   inherited,
   on,
+  showHost = false,
 }: {
   host: string;
   value?: string;
   inherited?: string;
   on: (value: string) => void;
+  showHost?: boolean;
 }) {
   const { meta, t } = useStudio();
-  const catalog = meta.modelCatalog?.[host];
+  const catalog = modelList(meta, host);
   if (!catalog) return null;
   const effective = value || inherited;
   const missing = effective && !catalog.models.includes(effective);
   const label = t("الموديل", "Model");
   return (
-    <label className="field">
+    <label className="field model-choice">
       <span>
         {label} · {host} ·{" "}
         {catalog.source === "local"
@@ -90,7 +105,8 @@ export function ModelField({
             : t("قائمة احتياطية", "Fallback list")}
       </span>
       <select
-        aria-label={label}
+        aria-label={showHost ? label + " · " + host : label}
+        title={value || label}
         dir="ltr"
         value={value ?? ""}
         aria-invalid={!!missing}

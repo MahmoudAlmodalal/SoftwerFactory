@@ -15,7 +15,7 @@ import {
   Diff,
   api,
 } from "./shared";
-import { ModelField, RefreshModels } from "./models";
+import { ModelField, RefreshModels, modelList } from "./models";
 
 export function Team() {
   const { doc, meta, t, edit, plan } = useStudio();
@@ -36,7 +36,7 @@ export function Team() {
       return t("لم يتم العثور على الأداة", "Tool not detected");
     if (prefs.unavailable?.includes(h))
       return t("غير متاح حسب الإعدادات", "Unavailable in settings");
-    const catalog = meta.modelCatalog?.[h];
+    const catalog = modelList(meta, h);
     if (catalog?.required && !models[h])
       return t("اختر موديلًا", "Select a model");
     if (catalog && models[h] && !catalog.models.includes(models[h])) {
@@ -57,7 +57,8 @@ export function Team() {
         ? allowed.filter((x) => x !== h)
         : allowed.concat(h);
       if (enabled && d.routing.models?.[h]) {
-        (d.routing.inactive_models ??= {})[h] = d.routing.models[h];
+        if (meta.modelCatalog)
+          (d.routing.inactive_models ??= {})[h] = d.routing.models[h];
         delete d.routing.models?.[h];
       } else if (!enabled && d.routing.inactive_models?.[h]) {
         (d.routing.models ??= {})[h] = d.routing.inactive_models[h];
@@ -71,7 +72,7 @@ export function Team() {
         <h3>{t("ترتيب الوكلاء والموديلات", "Agent order and models")}</h3>
         <RefreshModels />
         {hosts.map((h, i) => (
-          <div className="line row" key={h}>
+          <div className="line row agent-choice" key={h}>
             <label className="check grow">
               <input
                 type="checkbox"
@@ -89,8 +90,9 @@ export function Team() {
             </small>
             {allowed.includes(h) && (
               <>
-                {meta.modelHosts.includes(h) && (
+                {modelList(meta, h) && (
                   <ModelField
+                    showHost
                     host={h}
                     value={doc.routing?.models?.[h]}
                     inherited={inherited[h]}
