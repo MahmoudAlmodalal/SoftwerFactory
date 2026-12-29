@@ -310,13 +310,20 @@ os._exit(0 if result['status']=='running' else 1)
         key = run["id"]
         self.call("message", id=key, targets=["amy"], text="Private")
         both = self.call("message", id=key, targets=["amy", "bo"], text="@bo Review")
+        self.assertEqual(
+            both["messages"][1]["delivery"], {"amy": "pending", "bo": "pending"}
+        )
         self.assertEqual(both["messages"][1]["mentions"], ["bo"])
         with self.assertRaises(ValueError):
             self.call("message", id=key, targets=["amy"], text="@bo Don't forward")
         self.call(
             "decide", id=key, node="plan", revision=both["revision"], decision="approve"
         )
-        rows = self.settled()["states"]
+        state = self.settled()
+        rows = state["states"]
+        self.assertEqual(
+            state["messages"][1]["delivery"], {"amy": "prepared", "bo": "prepared"}
+        )
         self.assertEqual(
             rows["amy"]["output"]["objective"], "Draft\nPrivate\n@bo Review"
         )
@@ -386,6 +393,35 @@ os._exit(0 if result['status']=='running' else 1)
         self.assertEqual(resumed["graph"]["nodes"][0]["when"]["value"], True)
         self.assertEqual(resumed["states"]["ready"]["attempt"], 1)
         self.assertEqual(resumed["states"]["go"]["status"], "waiting")
+
+    def test_review_gate_requires_separate_evidence_bound_to_the_attempt(self):
+        from design_gate import DecisionStore
+        from policy import Policy
+
+        run = self.start([{"id": "review", "kind": "review"}])
+        decision = {
+            "id": run["id"],
+            "revision": run["revision"],
+            "node": "review",
+            "decision": "approve",
+        }
+        with self.assertRaisesRegex(ValueError, "Independent"):
+            self.call("decide", **decision, reviewer="somebody", evidence="forged")
+        gate = run["states"]["review"]["review"]
+        policy = Policy(self.home / ".config/agentc/coordinator", self.root)
+        policy.configure("studio", "1")
+        reviews = DecisionStore(policy)
+        reviews.review(
+            "studio",
+            "independent",
+            gate["id"],
+            gate["revision"],
+            "evidence",
+            "alternatives",
+            "verified",
+        )
+        reviews.decide("studio", gate["id"], gate["revision"], "approve")
+        self.assertEqual(self.call("decide", **decision)["status"], "success")
 
     def test_failure_repair_returns_to_review_once_then_allows_independent_work(self):
         run = self.start(
@@ -519,6 +555,26 @@ os._exit(0 if result['status']=='running' else 1)
         self.assertEqual(failed["states"]["check"]["attempt"], 2)
         with self.assertRaises(ValueError):
             self.call("resume", id=paused["id"])
+
+    def test_owner_can_retry_a_known_failure_within_limit(self):
+        self.start(
+            [
+                {
+                    "id": "lint",
+                    "kind": "code",
+                    "language": "python",
+                    "code": "raise ValueError()",
+                    "attempts": 2,
+                    "failure": "manual",
+                }
+            ]
+        )
+        paused = self.settled()
+        self.call("retry", id=paused["id"], node="lint", revision=paused["revision"])
+        final = self.settled()
+        self.assertEqual(final["states"]["lint"]["attempt"], 2)
+        with self.assertRaises(ValueError):
+            self.call("retry", id=final["id"], node="lint", revision=final["revision"])
 
     def test_changed_connector_never_consumes_the_pending_permission(self):
         connectors = self.home / ".config/agentc/connectors.json"

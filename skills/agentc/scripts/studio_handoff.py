@@ -34,9 +34,9 @@ def _review(root, store, vault, run, key):
         "Reviewed agent required",
     )
     objective = "\n".join([node["prompt"], *row["instructions"]])
-    binding = fingerprint([run["id"], out["contextRevision"], row["attempt"], node, objective])
+    expected = studio_run.plan_id(run["id"],out["contextRevision"],row["attempt"],node,objective)
     check(
-        out["plan"] == "studio-" + binding[:32] and run["graph"]["head"] == out["head"],
+        out["plan"] == expected and run["graph"]["head"] == out["head"],
         "Proposal belongs to another run",
     )
     manifest = vault / f"studio-{key}.json"

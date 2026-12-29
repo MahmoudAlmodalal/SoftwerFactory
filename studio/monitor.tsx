@@ -361,6 +361,19 @@ function Messages({ run, act }: RunProps) {
                 <small>{t("محاكاة سابقة", "Earlier simulation")}</small>
               )}
               <p dir="auto">{m.text}</p>
+              {m.targets.map((name: string) => (
+                <small key={name}>
+                  <bdi>@{name}</bdi> ·{" "}
+                  {m.delivery?.[name] === "submitted"
+                    ? t("أُرسل مع المحاولة", "Submitted with attempt")
+                    : m.delivery?.[name] === "prepared"
+                      ? t(
+                          "مجهّز ولم يتأكد الإرسال",
+                          "Prepared, delivery unconfirmed",
+                        )
+                      : t("بانتظار محاولة جديدة", "Pending a new attempt")}
+                </small>
+              ))}
             </div>
           ))}
         </div>
@@ -402,6 +415,27 @@ function Controls({ run, act }: RunProps) {
               {t("استئناف", "Resume")}
             </button>
           )}
+          {run.status === "paused" &&
+            nodes
+              .filter(
+                (n) =>
+                  n.failure === "manual" &&
+                  ["code", "check", "agent"].includes(n.kind) &&
+                  run.states[n.id].status === "failure" &&
+                  run.states[n.id].attempt < n.attempts &&
+                  !run.states[n.id].reconciled,
+              )
+              .map((n) => (
+                <button
+                  key={n.id}
+                  disabled={running}
+                  onClick={() =>
+                    act("retry", { node: n.id, revision: run.revision })
+                  }
+                >
+                  {t("إعادة محاولة", "Retry")} · {n.title || n.id}
+                </button>
+              ))}
           {stopping ? (
             <>
               <button onClick={() => confirm(false)}>
@@ -486,6 +520,17 @@ function Controls({ run, act }: RunProps) {
               </>
             ) : row.gate ? (
               <>
+                {n.kind === "review" && row.review && (
+                  <details>
+                    <summary>
+                      {t(
+                        "المراجعة المستقلة مطلوبة لهذه النسخة",
+                        "Independent review required for this revision",
+                      )}
+                    </summary>
+                    <pre>{fmt(row.review)}</pre>
+                  </details>
+                )}
                 <p>
                   {n.prompt ||
                     t(

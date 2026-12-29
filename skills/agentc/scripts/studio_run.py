@@ -82,6 +82,10 @@ def _route(node, attempt):
     )
 
 
+def plan_id(run, revision, attempt, node, objective):
+    return "studio-" + fingerprint([run, revision, attempt, node, objective])[:32]
+
+
 def execute(root, home, node, context):
     """Dispatch a reserved step to its constrained adapter."""
     if node["kind"] == "check":
@@ -104,12 +108,11 @@ def execute(root, home, node, context):
     key = node["id"]
     store = _store(root, home)
     objective = "\n".join([node["prompt"], *context["messages"]])
-    binding = fingerprint(
-        [context["run"], context.get("revision"), context["attempt"], node, objective]
-    )
     scope = {
         "manifest": f"studio-{key}.json",
-        "plan": "studio-" + binding[:32],
+        "plan": plan_id(
+            context["run"], context.get("revision"), context["attempt"], node, objective
+        ),
         "task": key,
         "objective": objective,
         "paths": node["paths"],
@@ -218,6 +221,7 @@ def _message(run, data):
             "time": time.time(),
             "text": text,
             "targets": targets,
+            "delivery": {who: "pending" for who in targets},
             "mentions": mentions,
             "simulation": run["simulation"],
         }
@@ -307,6 +311,8 @@ def _job(root, home, run, node, inputs):
         **scopes,
     )
     if node["kind"] == "check":
+        if node.get("phase", "pre") == "pre" and context["head"]:
+            context["sha"] = context["head"]
         for parent in run["graph"]["nodes"]:
             source = parent["id"]
             if (
@@ -340,6 +346,16 @@ def _job(root, home, run, node, inputs):
     row.update(status="running", attempt=attempt, reserved=cap)
     if node["kind"] == "agent":
         row["instructions"] = messages
+        recipient = node.get("agent") or key
+        for message in run["messages"]:
+            if (
+                message["simulation"] == run["simulation"]
+                and recipient in message["targets"]
+                and message["text"] in messages
+            ):
+                message.setdefault("delivery", {}).setdefault(recipient, "pending")
+                if message["delivery"][recipient] == "pending":
+                    message["delivery"][recipient] = "prepared"
         row.update(
             host=node["host"], model=node.get("model"), agent=node.get("agent") or key
         )
@@ -437,6 +453,24 @@ def _advance(root, home, run):
                 else:
                     status = "waiting"
                     row["gate"] = True
+                    if node["kind"] == "review":
+                        parents = [
+                            states[e["source"]]
+                            for e in graph["edges"]
+                            if e["target"] == key and not e.get("repair")
+                        ]
+                        row["review"] = {
+                            "id": f"studio-review-{run['id']}-{key}",
+                            "revision": fingerprint(
+                                [
+                                    run["simulation"],
+                                    run["revision"],
+                                    key,
+                                    row["attempt"] + 1,
+                                    parents,
+                                ]
+                            ),
+                        }
                 row.update(status=status, attempt=row["attempt"] + 1)
                 _event(run, status, key)
             else:
@@ -476,6 +510,18 @@ def _settle(run, node, future):
         check(type(used) is int and 0 <= used <= row["reserved"], "Invalid usage")
         json.dumps(result["output"], allow_nan=False, ensure_ascii=False).encode()
         row.update(status=status, output=result["output"])
+        if node["kind"] == "agent" and result["output"].get("reason") in (
+            "passed",
+            "review",
+        ):
+            recipient = node.get("agent") or key
+            for message in run["messages"]:
+                if (
+                    message["simulation"] == run["simulation"]
+                    and recipient in message["targets"]
+                    and message["text"] in row["instructions"]
+                ):
+                    message.setdefault("delivery", {})[recipient] = "submitted"
     except Exception:  # noqa: BLE001 - any worker exception leaves its reservation unresolved
         status = row["status"] = "unknown"
     if status == "pending":
@@ -554,7 +600,7 @@ def _load(path):
     return run
 
 
-def _decide(run, data):
+def _decide(run, data, policy):
     check(data.get("revision") == run["revision"], "Stale decision")
     key, decision = data["node"], data["decision"]
     row = run["states"][key]
@@ -577,6 +623,20 @@ def _decide(run, data):
             and decision in ("approve", "reject"),
             "No matching decision",
         )
+        if decision == "approve" and isinstance(row.get("review"), dict):
+            from design_gate import DecisionStore
+
+            gate = row["review"]
+            record = DecisionStore(policy).findings(gate["id"], gate["revision"])
+            check(
+                record
+                and record["reviewer"].casefold() != "studio"
+                and policy.request(
+                    "studio", "architecture", gate["id"], fingerprint(record)
+                )["allowed"],
+                "Independent review and approval required for this exact attempt",
+            )
+            row["evidence"] = fingerprint(record)
         row["status"] = "success" if decision == "approve" else "failure"
     _event(run, decision, key)
 
@@ -603,6 +663,7 @@ def _change(root, home, run, data, preview):
             [
                 node,
                 incoming,
+                graph.get("head"),
                 graph["facts"]
                 if config == "facts"
                 else snapshot["_studio"].get(config),
@@ -653,7 +714,8 @@ def _change(root, home, run, data, preview):
 
 
 def request(root, home, action, data):
-    vault = Policy(_store(root, home), root).vault
+    policy = Policy(_store(root, home), root)
+    vault = policy.vault
     with agentc.project_lock(vault):
         files = {p.stem[4:]: p for p in sorted(vault.glob("run-*.json"), reverse=True)}
         if action == "run.list":
@@ -717,9 +779,33 @@ def request(root, home, action, data):
                 _event(run, run["status"])
                 agentc.put(path, agentc.dump(run))
                 return _public(run)
-            if action == "run.decide":
+            if action == "run.retry":
+                check(
+                    run["status"] == "paused"
+                    and run["revision"] == data.get("revision")
+                    and not any(
+                        r["status"] == "running" for r in run["states"].values()
+                    ),
+                    "Pause and review the current run",
+                )
+                key = data["node"]
+                node = next((n for n in run["graph"]["nodes"] if n["id"] == key), None)
+                row = run["states"].get(key)
+                check(
+                    node
+                    and row
+                    and node["kind"] in ("agent", "code", "check")
+                    and row["status"] == "failure"
+                    and node.get("failure") == "manual"
+                    and not row.get("reconciled")
+                    and row["attempt"] < node["attempts"],
+                    "No retry available",
+                )
+                row.update(status="pending", review=False)
+                _event(run, "retry", key)
+            elif action == "run.decide":
                 check(run["status"] in ("unknown", "waiting"), "Run is not waiting")
-                _decide(run, data)
+                _decide(run, data, policy)
             elif action == "run.resume":
                 check(
                     run["status"] in ("waiting", "paused")
