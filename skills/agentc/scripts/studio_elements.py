@@ -1,6 +1,7 @@
 """Isolated transforms and operator-pinned connectors. Only called by the coordinator."""
 
 import http.client
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -26,6 +27,9 @@ WRITE_RESULT = '\nPath("result.json").write_text(json.dumps(output, allow_nan=Fa
 
 def engine():
     module = importlib.util.find_spec("_quickjs")
+    if not module:
+        cache = Path.home() / ".cache/agentc-tools/quickjs-1.19.4"
+        module = importlib.machinery.PathFinder.find_spec("_quickjs", [str(cache)])
     return Path(module.origin) if module and module.origin else None
 
 
@@ -81,6 +85,10 @@ def connector(root, home, node):
         isinstance(entry, dict) and entry.get("kind") == node["kind"],
         "Unregistered connector",
     )
+    if entry["kind"] == "mcp" and "server" in entry:
+        import studio_connectors
+
+        entry = studio_connectors.resolve_mcp(root, home, entry)
     if node["kind"] in ("cli", "mcp"):
         argv = entry["argv"]
         check(

@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import sys
 import tempfile
@@ -83,9 +82,7 @@ for line in sys.stdin:
         with patch("http.client.HTTPSConnection.request", side_effect=TimeoutError):
             self.assertEqual(self.execute(**node)["status"], "unknown")
 
-    @unittest.skipUnless(
-        importlib.util.find_spec("_quickjs"), "Optional QuickJS runtime"
-    )
+    @unittest.skipUnless(elements.engine(), "Optional QuickJS runtime")
     def test_javascript_isolated_json(self):
         result = self.execute(
             kind="code",
