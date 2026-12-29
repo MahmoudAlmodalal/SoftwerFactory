@@ -209,3 +209,29 @@
 .factory-panel select {
   max-width: 100%;
 }
+.factory-panel.factory-designer > label,
+.factory-field {
+  width: 100%;
+}
+.factory-field {
+  background: var(--tint);
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+}
+.factory-field > .line {
+  grid-column: 1 / -1;
+}
+.factory-designer input:not([type="checkbox"]),
+.factory-designer select {
+  display: block;
+  width: 100%;
+  margin-block-start: 4px;
+}
+@media (max-width: 600px) {
+  .factory-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

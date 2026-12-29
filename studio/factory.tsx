@@ -383,6 +383,232 @@ function Handoff({ agents, locked }: { agents: Doc; locked: boolean }) {
   );
 }
 
+type Definition = {
+  title: string;
+  fields: [string, string][];
+  unique?: number[];
+  sum?: number;
+};
+type FormPlan = { forms: [Definition] };
+type Field = { label: string; type: string; unique: boolean; total: boolean };
+const blankField = (): Field => ({
+  label: "",
+  type: "text",
+  unique: false,
+  total: false,
+});
+
+function FormDesigner({
+  initial,
+  locked,
+  submit,
+  cancel,
+}: {
+  initial?: Definition;
+  locked: boolean;
+  submit: (forms: FormPlan) => void;
+  cancel?: () => void;
+}) {
+  const { t } = useStudio();
+  const [title, setTitle] = useState(initial?.title || "");
+  const [fields, setFields] = useState<Field[]>(
+    () =>
+      initial?.fields.map(([label, type], i) => ({
+        label,
+        type,
+        unique: initial.unique?.includes(i) || false,
+        total: initial.sum === i,
+      })) || [blankField()],
+  );
+  const [error, warn] = useState("");
+  function change(i: number, patch: Partial<Field>) {
+    warn("");
+    setFields(
+      fields.map((row, index) =>
+        index === i
+          ? { ...row, ...patch }
+          : patch.total
+            ? { ...row, total: false }
+            : row,
+      ),
+    );
+  }
+  function preview() {
+    const clean = (s: string) => s.trim().normalize("NFC").replace(/ +/g, " ");
+    const names = fields.map((f) => clean(f.label));
+    if (
+      [clean(title), ...names].some(
+        (n) =>
+          !/^\p{L}[\p{L}\p{Nd} \u064b-\u065f\u0670]*$/u.test(n) ||
+          /^(true|false|yes|no|on|off|null)$/i.test(n),
+      )
+    ) {
+      warn(
+        t(
+          "ابدأ كل اسم بحرف واستخدم حروفاً وأرقاماً ومسافات فقط. اختر اسماً وصفياً.",
+          "Use descriptive names beginning with a letter. Only letters, numbers and spaces are allowed.",
+        ),
+      );
+      return;
+    }
+    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) {
+      warn(
+        t(
+          "اختر اسماً مختلفاً لكل حقل.",
+          "Use a different name for each field.",
+        ),
+      );
+      return;
+    }
+    const unique = fields.flatMap((f, i) => (f.unique ? [i] : []));
+    const sum = fields.findIndex((f) => f.total);
+    submit({
+      forms: [
+        {
+          title: clean(title),
+          fields: fields.map((f, i) => [names[i], f.type]),
+          ...(unique.length ? { unique } : {}),
+          ...(sum >= 0 ? { sum } : {}),
+        },
+      ],
+    });
+  }
+  return (
+    <form
+      className="factory-panel factory-designer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        preview();
+      }}
+    >
+      <h3>{t("صمّم نموذجاً محلياً", "Design an offline form")}</h3>
+      <p>
+        {t(
+          "حدّد الحقول المطلوبة لسجل واحد. يمكنك إضافة سجلات وحذفها وحفظها في هذا المتصفح.",
+          "Define the required fields for a record. Add, delete and save records in this browser.",
+        )}
+      </p>
+      <label>
+        {t("اسم النموذج", "Form name")}
+        <input
+          required
+          disabled={locked}
+          dir="auto"
+          maxLength={72}
+          value={title}
+          placeholder={t("مثلاً، سجل التوريدات", "For example, Supply log")}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            warn("");
+          }}
+        />
+      </label>
+      {fields.map((f, i) => (
+        <div key={i} className="factory-field">
+          <label>
+            {t("اسم الحقل", "Field name")} {i + 1}
+            <input
+              required
+              dir="auto"
+              maxLength={48}
+              disabled={locked}
+              placeholder={t("مثلاً، الصنف", "For example, Item")}
+              value={f.label}
+              onChange={(e) => change(i, { label: e.target.value })}
+            />
+          </label>
+          <label>
+            {t("نوع الحقل", "Field type")} {i + 1}
+            <select
+              disabled={locked}
+              value={f.type}
+              onChange={(e) =>
+                change(i, { type: e.target.value, total: false })
+              }
+            >
+              <option value="text">{t("نص", "Text")}</option>
+              <option value="number">
+                {t("رقم غير سالب", "Nonnegative number")}
+              </option>
+              <option value="tel">{t("هاتف", "Phone")}</option>
+              <option value="datetime-local">
+                {t("تاريخ ووقت", "Date and time")}
+              </option>
+            </select>
+          </label>
+          <div className="line">
+            <label className="check">
+              <input
+                type="checkbox"
+                aria-label={
+                  t("منع التكرار للحقل", "Unique field") + " " + (i + 1)
+                }
+                checked={f.unique}
+                disabled={locked}
+                onChange={(e) => change(i, { unique: e.target.checked })}
+              />
+              {t("منع التكرار", "Prevent duplicates")}
+            </label>
+            {f.type === "number" && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  aria-label={t("جمع الحقل", "Sum field") + " " + (i + 1)}
+                  checked={f.total}
+                  disabled={locked}
+                  onChange={(e) => change(i, { total: e.target.checked })}
+                />
+                {t("عرض المجموع", "Show total")}
+              </label>
+            )}
+            {fields.length > 1 && (
+              <button
+                type="button"
+                className="bare"
+                disabled={locked}
+                onClick={() => {
+                  warn("");
+                  setFields(fields.filter((_, j) => i !== j));
+                }}
+              >
+                {t("حذف الحقل", "Remove field")} {i + 1}
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      <small>
+        {t(
+          "عند اختيار عدة حقول لمنع التكرار، يشترط تطابقها معاً لرفض السجل. يمكنك جمع حقل رقمي واحد.",
+          "Selecting several unique fields blocks only an exact combination. One numeric field can be totaled.",
+        )}
+      </small>
+      {error && (
+        <p className="note err" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="line">
+        <button
+          type="button"
+          disabled={locked || fields.length >= 12}
+          onClick={() => setFields([...fields, blankField()])}
+        >
+          {t("إضافة حقل", "Add field")}
+        </button>
+        <button type="submit" disabled={locked} className="primary">
+          {t("مراجعة النموذج", "Review form")}
+        </button>
+        {cancel && (
+          <button type="button" disabled={locked} onClick={cancel}>
+            {t("إلغاء", "Cancel")}
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
 export function Factory({
   goal,
   disabled,
@@ -398,23 +624,31 @@ export function Factory({
   const [busy, wait] = useState("");
   const [error, warn] = useState("");
   const [mode, select] = useState("balanced");
+  const [editing, edit] = useState(false);
   const key = "factory-preview:" + state.workspace;
   const locked = !!busy || disabled || run.status === "running";
 
-  async function request(action: string) {
+  async function request(action: string, forms?: FormPlan) {
     wait(action);
     warn("");
     if (action === "build") update({ status: "running", events: [] });
     try {
       const response = await api("factory." + action, {
         goal,
-        id: plan?.id,
+        id: action === "plan" ? undefined : plan?.id,
+        forms: action === "build" ? plan?.customInput : forms,
         etag: state.etag,
         mode,
       });
       if (action === "plan") {
-        preview(response);
+        preview({ ...response, customInput: forms });
+        update({ status: "new" });
+        finish(undefined);
+        route(undefined);
+        edit(false);
         sessionStorage.setItem(key, goal);
+        if (forms) sessionStorage.setItem(key + ":form", JSON.stringify(forms));
+        else sessionStorage.removeItem(key + ":form");
       }
       if (action === "build") {
         finish(response);
@@ -432,7 +666,14 @@ export function Factory({
 
   // Remounting for an edited goal only restores the last read-only preview.
   useEffect(() => {
-    if (goal && sessionStorage.getItem(key) === goal) void request("plan");
+    if (goal && sessionStorage.getItem(key) === goal) {
+      const saved = sessionStorage.getItem(key + ":form");
+      try {
+        void request("plan", saved ? JSON.parse(saved) : undefined);
+      } catch {
+        sessionStorage.removeItem(key + ":form");
+      }
+    }
   }, [key, goal]);
   const building = busy === "build";
   useEffect(() => {
@@ -441,7 +682,11 @@ export function Factory({
     let timer: number;
     async function poll() {
       try {
-        const next = await api("factory.status", { goal, id: plan!.id });
+        const next = await api("factory.status", {
+          goal,
+          id: plan!.id,
+          forms: plan!.customInput,
+        });
         if (cancelled) return;
         if (!building || next.status === "running") update(next);
         if (!building && next.status !== "running") return;
@@ -508,52 +753,110 @@ export function Factory({
                 .join(t("، ", ", "))}
             </p>
           )}
-          {!!plan.board.features.length && (
-            <LocalPlan
-              plan={plan}
-              result={result}
-              run={run}
-              onBuild={() => request("build")}
+          {(!plan.board.features.length || editing) && (
+            <FormDesigner
+              initial={plan.customInput?.forms[0]}
               locked={locked}
+              submit={(forms) => request("plan", forms)}
+              cancel={editing ? () => edit(false) : undefined}
             />
           )}
-          <div className="factory-panel">
-            <h3>{t("تخطيط مشروع مخصّص", "Plan a custom project")}</h3>
-            <p>
-              {t(
-                "جهّز خطة لوكلاء البرمجة لمراجعتها قبل أي تشغيل أو إنفاق.",
-                "Prepare an agent workflow for review before any execution or spending.",
+          {!editing && !!plan.board.features.length && (
+            <>
+              {plan.customInput && (
+                <div className="factory-step">
+                  <b>{plan.customInput.forms[0].title}</b>
+                  {plan.customInput.forms[0].fields.map(
+                    ([label, type]: [string, string], i: number) => (
+                      <div key={i}>
+                        <bdi>{label}</bdi> ·{" "}
+                        {
+                          {
+                            text: t("نص", "Text"),
+                            number: t("رقم", "Number"),
+                            tel: t("هاتف", "Phone"),
+                            "datetime-local": t("تاريخ ووقت", "Date and time"),
+                          }[type]
+                        }
+                        {plan.customInput.forms[0].unique?.includes(i) &&
+                          t(" · منع التكرار", " · Unique key")}
+                        {plan.customInput.forms[0].sum === i &&
+                          t(" · مجموع", " · Total")}
+                      </div>
+                    ),
+                  )}
+                </div>
               )}
-            </p>
-            <div className="line">
-              <label className="line">
-                {t("وضع التكلفة", "Cost mode")}
-                <select
-                  disabled={locked}
-                  value={mode}
-                  onChange={(e) => {
-                    select(e.target.value);
-                    route(undefined);
-                  }}
-                >
-                  <option value="economy">{t("اقتصادي", "Economy")}</option>
-                  <option value="balanced">{t("متوازن", "Balanced")}</option>
-                  <option value="quality">{t("جودة عالية", "Quality")}</option>
-                  <option value="local">{t("محلي", "Local")}</option>
-                </select>
-              </label>
-              {!agents && (
+              <LocalPlan
+                plan={plan}
+                result={result}
+                run={run}
+                onBuild={() => request("build")}
+                locked={locked}
+              />
+              <div className="line">
                 <button
                   type="button"
                   disabled={locked}
-                  onClick={() => request("agents")}
+                  onClick={() => edit(true)}
                 >
-                  {t("تجهيز خطة للوكلاء", "Prepare agent workflow")}
+                  {plan.customInput
+                    ? t("تعديل النموذج", "Edit form")
+                    : t("صمّم نموذجاً بدلاً من القالب", "Design your own form")}
                 </button>
-              )}
+                {plan.customInput && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => request("plan")}
+                  >
+                    {t("العودة إلى اقتراحات الفكرة", "Back to suggestions")}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {!editing && !plan.customInput && (
+            <div className="factory-panel">
+              <h3>{t("تخطيط مشروع مخصّص", "Plan a custom project")}</h3>
+              <p>
+                {t(
+                  "جهّز خطة لوكلاء البرمجة لمراجعتها قبل أي تشغيل أو إنفاق.",
+                  "Prepare an agent workflow for review before any execution or spending.",
+                )}
+              </p>
+              <div className="line">
+                <label className="line">
+                  {t("وضع التكلفة", "Cost mode")}
+                  <select
+                    disabled={locked}
+                    value={mode}
+                    onChange={(e) => {
+                      select(e.target.value);
+                      route(undefined);
+                    }}
+                  >
+                    <option value="economy">{t("اقتصادي", "Economy")}</option>
+                    <option value="balanced">{t("متوازن", "Balanced")}</option>
+                    <option value="quality">
+                      {t("جودة عالية", "Quality")}
+                    </option>
+                    <option value="local">{t("محلي", "Local")}</option>
+                  </select>
+                </label>
+                {!agents && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => request("agents")}
+                  >
+                    {t("تجهيز خطة للوكلاء", "Prepare agent workflow")}
+                  </button>
+                )}
+              </div>
+              {agents && <Handoff agents={agents} locked={locked} />}
             </div>
-            {agents && <Handoff agents={agents} locked={locked} />}
-          </div>
+          )}
         </>
       )}
     </div>

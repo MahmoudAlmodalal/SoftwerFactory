@@ -137,6 +137,54 @@ async function run() {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await recovery
+      .getByLabel("New request", { exact: true })
+      .fill("Plant nursery");
+    await recoverClick("Plan an app");
+    await recovery.getByLabel("Form name").fill("Seed ledger");
+    await recovery.getByLabel("Field name 1").fill("Cost");
+    await recovery.getByLabel("Field type 1").selectOption("number");
+    await recovery.getByLabel("Sum field 1").check();
+    await recoverClick("Add field");
+    await recovery.getByLabel("Field name 2").fill("cost");
+    await recoverClick("Review form");
+    await recovery.getByText("Use a different name for each field.").waitFor();
+    await recovery.getByLabel("Field name 2").fill("Seed");
+    await recovery.getByLabel("Unique field 2").check();
+    assert.ok(
+      await recovery.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await recoverClick("Review form");
+    await recoverClick("Edit form");
+    assert.equal(
+      await recovery.getByLabel("Field name 2").inputValue(),
+      "Seed",
+    );
+    await recoverClick("Review form");
+    await recoverClick("Build and test");
+    await recovery.getByText(/Logic checks passed/).waitFor();
+    await recovery.reload();
+    await recovery.getByText("Build and tests complete").waitFor();
+    await recoverClick("Verify again for download");
+    const app = recovery.waitForEvent("download");
+    await recoverClick("App file");
+    const custom = path.join(home, "custom.html");
+    await (await app).saveAs(custom);
+    await recovery.route("https://example.test/", (route) =>
+      route.fulfill({ path: custom, contentType: "text/html" }),
+    );
+    await recovery.goto("https://example.test/");
+    await recovery.getByLabel("Cost").fill("12.5");
+    await recovery.getByLabel("Seed").fill("Basil");
+    await recoverClick("إضافة");
+    await recovery.getByText("المجموع · 12.50").waitFor();
+    await recovery.getByLabel("Cost").fill("6");
+    await recovery.getByLabel("Seed").fill("Basil");
+    await recoverClick("إضافة");
+    await recovery.getByText(/موجود مسبقاً/).waitFor();
+    await recovery.getByText("المجموع · 12.50").waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
