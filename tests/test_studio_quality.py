@@ -10,6 +10,26 @@ import studio_quality as quality
 
 
 class StudioQuality(unittest.TestCase):
+    def test_factory_aliases_can_be_verified_at_exact_revision(self):
+        import subprocess
+
+        if not (ROOT / ".git").exists():
+            self.skipTest("Requires Git checkout")
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+        row = {
+            "id": "python-syntax",
+            "runner": "local",
+            "stage": "pre",
+            "required": True,
+        }
+        report = quality.execute(
+            ROOT, self.home, {}, {"checks": [row], "sha": revision}
+        )
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["sha"], revision)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

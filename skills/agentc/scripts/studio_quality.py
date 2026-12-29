@@ -292,7 +292,12 @@ def execute(root, home, node, context):
             try:
                 if files is None:
                     files = (
-                        quality_provider._tree(root, sha)[0]
+                        quality_provider._tree(
+                            root,
+                            sha,
+                            factory_aliases=Path(root).resolve()
+                            == Path(__file__).resolve().parents[3],
+                        )[0]
                         if pinned
                         else _snapshot(root)
                     )
@@ -316,7 +321,7 @@ def _workflow(check, script, primary):
     event = "pull_request" if check["stage"] == "pre" else "push"
     if not re.fullmatch(r"[A-Za-z0-9._/-]{1,128}", primary):
         raise ValueError("Invalid primary branch")
-    return f"""name: AgentC {check['id']}
+    return f"""name: AgentC {check["id"]}
 "on":
   {event}:
     branches: [{json.dumps(primary)}]
@@ -324,7 +329,7 @@ permissions:
   contents: read
 jobs:
   check:
-    name: {check['id']}
+    name: {check["id"]}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -333,7 +338,7 @@ jobs:
           persist-credentials: false
       - run: |
           python3 -I -S - <<'PY'
-{textwrap.indent(script.rstrip(), '          ')}
+{textwrap.indent(script.rstrip(), "          ")}
           PY
 """
 

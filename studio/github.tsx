@@ -20,6 +20,8 @@ export function GitHub() {
       edit((d) => {
         d.studio ??= {};
         d.studio.github = { ...settings, ...patch };
+        if (d.studio.github.strategy === "staging")
+          d.studio.github.method = "squash";
       });
     else setForm({ ...form, ...patch });
   };
@@ -140,7 +142,9 @@ export function GitHub() {
                 "method",
                 t("طريقة دمج المهمة", "Task merge method"),
                 true,
-                ["squash", "merge"],
+                settings.strategy === "staging"
+                  ? ["squash"]
+                  : ["squash", "merge"],
                 "squash",
               )}
               <Tags

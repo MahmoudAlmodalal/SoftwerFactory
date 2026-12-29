@@ -166,7 +166,11 @@ def _check_pins(pins, rows):
     from studio_quality import validate
 
     validate(rows)
-    required = {(row["stage"], row["id"]) for row in rows if row["required"]}
+    required = {
+        (row["stage"], row["id"])
+        for row in rows
+        if row["required"] and row["runner"] == "github"
+    }
     missing = {name for _, name in required} - pins.keys()
     require(not missing, "Trusted App ID required for: " + ", ".join(sorted(missing)))
     # Unclassified GitHub pins always guard both revisions.
@@ -249,10 +253,13 @@ def _prepare(settings, data, rows):
             type(data["number"]) is int and data["number"] > 0, "Expected PR number"
         )
         method = "merge" if release else settings.get("method", "squash")
+        if strategy == "staging" and not release:
+            require(method == "squash", "Use squash for ordinary staging tasks")
         require(method in ("merge", "squash"), "Invalid merge method")
         before, after = _check_pins(checks, rows)
         plan.update(
             number=data["number"],
+            local=[r for r in rows if r["runner"] == "local" and r["required"]],
             method=method,
             checks=before,
             post_checks=after,
@@ -312,6 +319,9 @@ def _run(root, home, plan, context, github):
         target=json.dumps(plan, ensure_ascii=False, sort_keys=True),
         revision=_digest([plan, context.get("revision")]),
         run=context["run"],
+        effects=[
+            {"operation": "check", "target": row["id"]} for row in plan.get("local", [])
+        ],
         **scopes,
     )
     if not permission["allowed"]:
@@ -363,7 +373,7 @@ def _run(root, home, plan, context, github):
                 "PR changed during creation. Inspect the remote PR.",
             )
         return {"result": {"number": pr["number"], "sha": head}}
-    return {"result": _merge(api, repo, plan)}
+    return {"result": _merge(api, repo, plan, root, home)}
 
 
 def _tip(api, name):
@@ -416,7 +426,7 @@ def _discover(api, repo, plan):
         "primary": default,
         "strategy": "staging" if staging else "direct",
         "staging": staging or plan["staging"],
-        "method": "squash" if "squash" in methods else "merge",
+        "method": "squash" if staging or "squash" in methods else "merge",
     }
     return {
         "branches": branches,
@@ -487,7 +497,19 @@ def _review(api, plan, pr, path):
     )
 
 
-def _merge(api, repo, plan):
+def _local_results(root, home, plan, stage, sha):
+    import studio_quality
+
+    rows = [r for r in plan["local"] if r["stage"] == stage]
+    if not rows:
+        return {}
+    result = studio_quality.execute(
+        root, home, {"phase": stage}, {"sha": sha, "checks": rows}
+    )
+    return {row["id"]: row["status"] for row in result["results"]}
+
+
+def _merge(api, repo, plan, root, home):
     path = f"pulls/{plan['number']}"
     pr = api.api(path)
     head, base, candidate = plan["head"], plan["base_sha"], plan["candidate"]
@@ -525,6 +547,11 @@ def _merge(api, repo, plan):
         )
         _protect(api, plan)
         _review(api, plan, pr, path)
+        local = _local_results(root, home, plan, "pre", candidate)
+        require(
+            all(v == "passed" for v in local.values()),
+            "Local candidate checks: " + json.dumps(local),
+        )
         results = _checks(api, candidate, plan["checks"])
         require(
             set(results.values()) == {"passed"},
@@ -563,15 +590,18 @@ def _merge(api, repo, plan):
         "Merged tree, ancestry or tip changed: " + sha,
     )
     checks = _checks(api, sha, plan["post_checks"])
-    passed = set(checks.values()) == {"passed"}
+    local = _local_results(root, home, plan, "post", sha)
+    outcomes = set(checks.values()) | set(local.values())
+    passed = outcomes == {"passed"}
     report = {
         "sha": sha,
         "github_checks": checks,
+        "local_checks": local,
         "status": "passed" if passed else "open",
         "number": plan["number"],
         "branch": plan["base"],
     }
-    if "failed" in checks.values():
+    if "failed" in outcomes:
         report["proposals"] = {
             "fix": f"Review a follow-up PR against {sha}",
             "revert": f"Review a PR reverting {sha}",

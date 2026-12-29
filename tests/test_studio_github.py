@@ -250,13 +250,14 @@ class StudioGitHub(unittest.TestCase):
                         "commit_id": head,
                     }
                 ],
-                "git/commits/"
-                + candidate: {
+                "git/commits/" + candidate: {
                     "tree": {"sha": "e" * 40},
                     "parents": [{"sha": base}, {"sha": head}],
                 },
-                "git/commits/"
-                + merged: {"tree": {"sha": "e" * 40}, "parents": [{"sha": base}]},
+                "git/commits/" + merged: {
+                    "tree": {"sha": "e" * 40},
+                    "parents": [{"sha": base}],
+                },
                 f"commits/{candidate}/check-runs?per_page=100": {
                     "check_runs": [self.check]
                 },
@@ -346,7 +347,7 @@ class StudioGitHub(unittest.TestCase):
     def test_required_project_check_needs_trusted_issuer_before_merge(self):
         self.merge_fixture()
         self.data["saved"]["studio"]["checks"] = [
-            {"stage": "pre", "id": "lint", "required": True, "runner": "local"}
+            {"stage": "pre", "id": "lint", "required": True, "runner": "github"}
         ]
         with self.assertRaisesRegex(ValueError, "lint"):
             self.call("prepare")
@@ -358,6 +359,21 @@ class StudioGitHub(unittest.TestCase):
         plan = self.call("prepare")["plan"]
         self.assertEqual(plan["checks"], {"ci": 31, "lint": 88})
         self.assertEqual(plan["post_checks"], {"ci": 31, "smoke": 77})
+
+    def test_same_named_github_check_cannot_replace_required_local_check(self):
+        self.merge_fixture()
+        self.data["saved"]["studio"]["checks"] = [
+            {"stage": "pre", "id": "ci", "required": True, "runner": "local"}
+        ]
+        with self.assertRaisesRegex(ValueError, "Local candidate"):
+            self.approved()
+        self.assertFalse(any(m == "PUT" for _, m, _ in self.remote.calls))
+
+    def test_staging_task_preserves_squash_policy(self):
+        self.merge_fixture()
+        self.settings["method"] = "merge"
+        with self.assertRaisesRegex(ValueError, "squash"):
+            self.call("prepare")
 
     def test_tracker_owned_pr_cannot_skip_separate_ledger_review(self):
         self.merge_fixture()
