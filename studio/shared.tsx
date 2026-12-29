@@ -6,6 +6,7 @@ export type Edit = (change: (doc: Doc) => void) => void;
 export type PlanState = {
   doc: Doc;
   meta: Doc;
+  refreshModels: () => Promise<void>;
   plan: Doc;
   state: Doc;
   t: Lang;

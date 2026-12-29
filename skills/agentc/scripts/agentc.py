@@ -536,10 +536,13 @@ def run_interview(args, root, home, parser):
         answers["diagrams"] = args.diagrams
 
     def project_preview(values):
-        return discover(root, values, existing)
+        result = discover(root, values, existing)
+        customize.validate_models(result, home, values.get("studio", {}))
+        return result
 
     if args.interview:
         import wizard
+        project_preview(answers)
 
         def save_round():
             nonlocal initial

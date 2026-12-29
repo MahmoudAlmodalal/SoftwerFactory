@@ -17,6 +17,7 @@ import customize
 import diagrams
 import interview
 import managers
+import model_catalog
 import plugins
 import yaml
 from customize import check
@@ -64,7 +65,7 @@ def merge(doc, patch):
     return result
 
 
-def metadata():
+def metadata(home):
     entries = yaml.safe_load((agentc.ROOT / "catalog.yaml").read_text())["entries"]
     return {
         "questions": {
@@ -81,6 +82,7 @@ def metadata():
         "categories": sorted({e["category"] for e in entries}),
         "hosts": managers.TOOLS,
         "modelHosts": list(managers.subscription.COMMANDS),
+        "modelCatalog": model_catalog.catalog(home),
         "roles": customize.ROLES,
         "views": diagrams.VIEWS,
         "domains": sorted(
@@ -166,7 +168,7 @@ class Workspace:
             file.write(agentc.dump(data))
         return {"name": name, "version": version}
 
-    def plan(self, doc, generate=False):
+    def plan(self, doc, generate=False, *, preview=False):
         check(
             isinstance(doc, dict) and len(agentc.dump(doc).encode()) < LIMIT - 2048,
             "Invalid or oversized document",
@@ -177,6 +179,8 @@ class Workspace:
             for p in self.root.iterdir()
         )
         result = agentc.discover(self.root, doc, existing)
+        if not preview:
+            customize.validate_models(result, self.home, doc.get("studio", {}))
         if generate and (self.root / ".agentc/plugins.lock").is_file():
             result["extensions"] = plugins.active_components(self.root)
         agentc.prepare(result, self.root, self.home)
@@ -192,6 +196,10 @@ class Workspace:
         # The browser supplies proposals. Only the workspace selects project,
         # persisted policy, external storage and trusted coordinator endpoints.
         check(isinstance(action, str) and isinstance(data, dict), "Invalid request")
+        if action == "models.refresh":
+            check(not (self.home / ".cache/agentc/models.json").is_relative_to(self.root),
+                  "Model cache must be outside the project")
+            return model_catalog.catalog(self.home, refresh=True)
         group, _, _ = action.partition(".")
         if group in SERVICES:
             with agentc.project_lock(self.root):
@@ -220,7 +228,7 @@ class Workspace:
                 reverse=True,
             )
             return dict(
-                **state, history=history, templates=self.templates(), meta=metadata()
+                **state, history=history, templates=self.templates(), meta=metadata(self.home)
             )
         if action == "template":
             return self.template(data["name"], data.get("version"))
@@ -239,7 +247,7 @@ class Workspace:
 
             return studio_simulation.preview(self.root, self.home, doc)
         if action == "preview":
-            plan = self.plan(doc)
+            plan = self.plan(doc, preview=True)
             plan["diagrams"]["sources"] = {
                 key: diagrams.draw(key, plan["answers"])
                 for key in plan["design_contracts"]

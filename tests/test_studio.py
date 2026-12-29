@@ -54,6 +54,46 @@ class Studio(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         return run.stderr
 
+    def test_unknown_model_is_editable_but_cannot_be_assigned_or_saved(self):
+        doc = self.project()
+        doc["routing"].update(allowed=["codex"], models={"codex": "nonexistent"})
+        with patch("shutil.which", return_value="/fixture/codex"):
+            plan = self.w.request("preview", {"doc": doc})
+        self.assertEqual(plan["phase2"]["team"]["ranked"], [])
+        with self.assertRaisesRegex(ValueError, "codex"):
+            self.write("save", doc=doc)
+        self.assertFalse(self.w.state()["saved"])
+        self.cli("--input", "-", "--save", data=doc, ok=False)
+
+    def test_overrides_and_workflow_nodes_check_the_effective_host(self):
+        doc = self.project()
+        doc["studio"]["agents"] = {"dev": {"host": "codex"}}
+        node = {"kind": "agent", "agent": "dev", "model": "nonexistent"}
+        for patch in ({"agentOverrides": {"dev": {"model": "nonexistent"}}},
+                      {"workflow": {"nodes": [{"kind": "group", "graph": {"nodes": [node]}}]}}):
+            with self.subTest(patch=patch), self.assertRaisesRegex(ValueError, "codex"):
+                self.write("save", doc=dict(doc, studio={**doc["studio"], **patch}))
+
+    def test_refresh_lists_models_without_mutating_draft(self):
+        self.write("draft", doc=self.project())
+        before = self.w.state()
+        with patch.dict(os.environ, PATH=""):
+            catalog = self.w.request("models.refresh", {})
+        self.assertEqual(self.w.request("state", {})["meta"]["modelCatalog"], catalog)
+        self.assertTrue(catalog["agy"]["required"])
+        self.assertFalse(catalog["codex"]["required"])
+        self.assertEqual(self.w.state(), before)
+
+    def test_disabled_model_can_be_saved_without_joining_the_team(self):
+        doc = self.project()
+        doc["routing"].update(allowed=["codex"], inactive_models={"agy": "gemini-4-neon-low"})
+        self.write("save", doc=doc)
+        self.assertEqual(self.w.state()["saved"]["routing"], doc["routing"])
+        self.assertNotIn("agy", self.w.plan(doc)["phase2"]["team"]["models"])
+        doc["routing"]["inactive_models"]["agy"] = "--unsafe"
+        with self.assertRaises(ValueError):
+            self.write("draft", doc=doc)
+
     def test_cli_and_dashboard_share_a_draft_and_generation(self):
         original = self.cli("config", "state")
         doc = self.project()

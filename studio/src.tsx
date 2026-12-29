@@ -540,6 +540,10 @@ function App() {
         state,
         plan,
         meta: state.meta,
+        refreshModels: async () => {
+          const modelCatalog = await api("models.refresh");
+          store((s) => s && { ...s, meta: { ...s.meta, modelCatalog } });
+        },
         t,
         edit,
         go,

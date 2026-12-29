@@ -5,6 +5,7 @@ from copy import deepcopy
 
 import interview
 import managers
+import model_catalog
 import planning
 
 ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,48}")
@@ -220,11 +221,12 @@ def derive(source, fields, entries):
     for layer in (routing, manual):
         keys(
             layer,
-            {"models", "allowed", "assign", "tokens", "unavailable", "scores", "costs"},
+            {"models", "inactive_models", "allowed", "assign", "tokens", "unavailable", "scores", "costs"},
         )
-        keys(layer.get("models", {}), set(managers.subscription.COMMANDS))
-        for host, model in layer.get("models", {}).items():
-            managers.subscription.command(host, model)
+        for field in ("models", "inactive_models"):
+            keys(layer.get(field, {}), set(managers.subscription.COMMANDS))
+            for host, model in layer.get(field, {}).items():
+                managers.subscription.command(host, model)
     conditions_input = a.copy()
     assignments = {}
     additions, log = {}, []
@@ -381,8 +383,44 @@ def finish(plan, config, info, entries):
     plan["studio"] = info
 
 
+def validate_models(plan, home, studio):
+    prefs = plan["answers"].get("routing", {})
+    check(isinstance(prefs, dict) and isinstance(prefs.get("models", {}), dict), "Invalid routing models")
+    for host, model in prefs.get("models", {}).items():
+        model_catalog.validate_model(host, model, home)
+
+    agents = studio.get("agents", {})
+    overrides = studio.get("agentOverrides", {})
+    hosts = {}
+    for key in agents.keys() | overrides.keys():
+        agent, override = agents.get(key, {}), overrides.get(key, {})
+        check(isinstance(agent, dict) and isinstance(override, dict), "Invalid agent")
+        host = hosts[key] = override.get("host", agent.get("host"))
+        inherited = agent.get("model") if host == agent.get("host") else None
+        model = override.get("model", inherited)
+        if model:
+            model_catalog.validate_model(host, model, home)
+
+    graphs = [studio.get("workflow", {})]
+    while graphs:
+        for node in graphs.pop().get("nodes", []):
+            check(isinstance(node, dict), "Invalid workflow node")
+            if node.get("kind") == "group" and isinstance(node.get("graph"), dict):
+                graphs.append(node["graph"])
+            if node.get("kind") in ("agent", "review") and node.get("model"):
+                host = node.get("host") or hosts.get(node.get("agent"))
+                model_catalog.validate_model(host, node["model"], home)
+
+
 def team(plan, home):
     prefs = plan["answers"].get("routing", {})
+    # Keep stale selections editable in Studio without assigning them work.
+    models = prefs.get("models", {})
+    if models:
+        catalog = model_catalog.catalog(home)
+        missing = [h for h, m in models.items() if m not in catalog.get(h, {}).get("models", [])]
+        if missing:
+            prefs = dict(prefs, unavailable=[*prefs.get("unavailable", []), *missing])
     if "studio" not in plan:
         return managers.team(plan, prefs, home)
     base = managers.team(plan, dict(prefs, assign={}), home)
