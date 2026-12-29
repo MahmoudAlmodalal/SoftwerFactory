@@ -53,6 +53,7 @@ def validate(board):
             {
                 "id",
                 "title",
+                "description",
                 "level",
                 "column",
                 "parent",
@@ -81,6 +82,7 @@ def validate(board):
         )
         check(
             strings([card.get("title")])
+            and isinstance(card.get("description", ""), str)
             and strings(card.get("tasks", []))
             and card.get("level") in LEVELS
             and card.get("column") in columns,
@@ -163,7 +165,7 @@ def _binding(root, home, data, card):
     return vault / ("board-link-" + fingerprint(card["id"])), fingerprint(scope)
 
 
-def _transition(root, home, data, result):
+def _transition(root, home, data, result, source):
     if result.get("trigger") != "auto":
         return result
     result["trigger"] = "preview"
@@ -186,14 +188,24 @@ def _transition(root, home, data, result):
     if preview["blockers"]:
         return result
     # Claim before dispatch. A lost response must not spend another budget.
-    marker = path.parent / ("board-dispatch-" + fingerprint(studio["workflow"]))
+    destination = _index(result["board"]["cards"])[card["id"]]["column"]
+    transition = [card["id"], source, card["column"], destination, studio["workflow"]]
+    marker = path.parent / ("board-dispatch-" + fingerprint(transition))
+    before = studio_run.request(root, home, "run.list", {})
     try:
         marker.touch(mode=0o600, exist_ok=False)
     except FileExistsError:
         return dict(result, trigger="", duplicate=True)
-    run = studio_run.request(
-        root, home, "run.start", {"simulation": preview["simulation"]}
-    )
+    try:
+        run = studio_run.request(
+            root, home, "run.start", {"simulation": preview["simulation"]}
+        )
+    except ValueError:
+        # The coordinator records a run before launching workers. Only a
+        # rejection with unchanged history is safe to retry automatically.
+        if studio_run.request(root, home, "run.list", {}) == before:
+            marker.unlink()
+        raise
     return dict(
         result,
         trigger="",
@@ -226,13 +238,13 @@ def request(root, home, action, data, *, github=None):
         return {"pinned": action == "board.pin"}
     if action in ("board.sync", "board.apply"):
         result = _sync(root, home, board, card, data, action, github)
-        return _transition(root, home, data, result)
+        return _transition(root, home, data, result, "github")
     if action == "board.move":
         result = {
             "board": board,
             "trigger": _move(board, card, data["column"], "local"),
         }
-        return _transition(root, home, data, result)
+        return _transition(root, home, data, result, "local")
     if action == "board.preview":
         from studio_api import Workspace
 
@@ -294,6 +306,13 @@ CHANGE = """mutation ($project:ID!, $item:ID!, $field:ID!, $option:String!) {
 }"""
 
 
+def _fields(issue, card):
+    values = {"title": issue["title"], "state": issue["state"]}
+    if "description" in card:
+        values["description"] = issue.get("body") or ""
+    return values
+
+
 def _review(api, card, scope, columns):
     issue = api.api(f"issues/{card['issue']}")
     check(
@@ -301,7 +320,9 @@ def _review(api, card, scope, columns):
         "Issue binding changed",
     )
     local = {"title": card["title"], "state": card.get("state", "open")}
-    remote = {"title": issue["title"], "state": issue["state"]}
+    remote = _fields(issue, card)
+    if "description" in card:
+        local["description"] = card["description"]
     extra = {}
     if card.get("pr"):
         pr = api.api(f"pulls/{card['pr']}")
@@ -403,7 +424,16 @@ def _sync(root, home, board, card, data, action, github):
         merged[k] = value
     updates = {k: v for k, v in merged.items() if k != "column" and remote[k] != v}
     if updates:
-        updated = api.api(f"issues/{card['issue']}", "PATCH", updates)
+        if "description" in updates:
+            check(
+                all(
+                    "<!-- agentc" not in item["description"].lower()
+                    for item in (remote, merged)
+                ),
+                "Edit tracker-managed descriptions through the tracker",
+            )
+            updates["body"] = updates.pop("description")
+        updated = _fields(api.api(f"issues/{card['issue']}", "PATCH", updates), card)
         check(
             all(updated[k] == v for k, v in merged.items() if k != "column"),
             "GitHub changed. Review again",
@@ -427,5 +457,7 @@ def _sync(root, home, board, card, data, action, github):
             )
         trigger = _move(board, card, merged["column"], "github")
     card.update(title=merged["title"], state=merged["state"])
+    if "description" in merged:
+        card["description"] = merged["description"]
     card["base"] = {"scope": scope, "values": merged}
     return {"board": board, "trigger": trigger}

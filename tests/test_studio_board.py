@@ -114,14 +114,11 @@ class Board(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.request("save", {"etag": state["etag"], "doc": doc})
 
-    def test_automatic_transition_requires_operator_binding_and_dispatches_saved_workflow_once(
-        self,
-    ):
+    def automatic_board(self):
         import json
 
-        import studio_run
-
         self.board["columns"][1]["local"] = "auto"
+        self.board["columns"].append({"id": "ship", "local": "auto"})
         workflow = {"nodes": [{"kind": "approval", "id": "release"}], "edges": []}
         saved = {
             "goal": "Reports",
@@ -130,6 +127,14 @@ class Board(unittest.TestCase):
         answers = self.root / ".agentc/discovery/answers.json"
         answers.parent.mkdir(parents=True)
         answers.write_text(json.dumps(saved))
+        return saved, workflow
+
+    def test_automatic_transition_requires_operator_binding_and_dispatches_saved_workflow_once(
+        self,
+    ):
+        import studio_run
+
+        saved, workflow = self.automatic_board()
 
         def move(key):
             return self.call("move", id=key, column="review", saved=saved)
@@ -146,6 +151,35 @@ class Board(unittest.TestCase):
         )
         workflow["nodes"][0]["id"] = "changed"
         self.assertEqual(move("a")["trigger"], "preview")
+
+    def test_independent_card_and_destination_can_start_the_same_workflow(self):
+        import studio_run
+
+        saved, workflow = self.automatic_board()
+        for key in ("a", "b"):
+            self.call("pin", id=key, saved=saved, workflow=workflow)
+        for key, column in (("a", "review"), ("b", "review"), ("a", "ship")):
+            with self.subTest(card=key, column=column):
+                started = self.call("move", id=key, column=column, saved=saved)
+                studio_run.request(
+                    self.root, self.home, "run.stop", {"id": started["run"]["id"]}
+                )
+                self.assertTrue(
+                    self.call("move", id=key, column=column, saved=saved)["duplicate"]
+                )
+
+    def test_refused_dispatch_can_retry_after_active_run_stops(self):
+        import studio_run
+
+        saved, workflow = self.automatic_board()
+        for key in ("a", "b"):
+            self.call("pin", id=key, saved=saved, workflow=workflow)
+        first = self.call("move", id="a", column="review", saved=saved)["run"]
+        with self.assertRaisesRegex(ValueError, "Finish or stop"):
+            self.call("move", id="b", column="review", saved=saved)
+        studio_run.request(self.root, self.home, "run.stop", {"id": first["id"]})
+        second = self.call("move", id="b", column="review", saved=saved)
+        self.assertNotEqual(second["run"]["id"], first["id"])
 
     def test_parent_preview_proposes_unique_leaves_in_dependency_order(self):
         doc = {
@@ -251,6 +285,31 @@ class Board(unittest.TestCase):
         self.board["levels"] = ["feature"]
         with self.assertRaises(ValueError):
             self.sync()
+
+    def test_optional_description_sync_preserves_tracker_binding(self):
+        self.remote = Issue()
+        self.board["levels"] = ["task"]
+        self.board["cards"][1].update(issue=7, title="Remote", description="")
+        self.remote.issue["body"] = "Remote description"
+        first = self.sync()["review"]
+        self.assertEqual(first["conflicts"], ["description"])
+        self.board = self.sync(
+            "apply", review=first, choices={"description": "remote"}
+        )["board"]
+        self.assertEqual(self.board["cards"][1]["description"], "Remote description")
+        self.board["cards"][1]["description"] = "Local edit"
+        self.board = self.sync("apply", review=self.sync()["review"])["board"]
+        self.assertEqual(self.remote.writes, [{"body": "Local edit"}])
+        self.board["cards"][1]["description"] = "Another local edit"
+        for body in ["Updated\n<!-- AgentC T44 -->", "<!-- agentc:T44 -->"]:
+            self.remote.issue["body"] = body
+            with self.assertRaisesRegex(ValueError, "tracker"):
+                self.sync(
+                    "apply",
+                    review=self.sync()["review"],
+                    choices={"description": "local"},
+                )
+        self.assertEqual(len(self.remote.writes), 1)
 
     def test_github_apply_cannot_bypass_a_read_denial(self):
         import studio_permissions

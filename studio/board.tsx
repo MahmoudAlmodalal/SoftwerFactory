@@ -187,8 +187,8 @@ export function Board() {
       if (result.duplicate)
         tell(
           t(
-            "سبق طلب تشغيل هذا الإصدار. راجع المراقبة.",
-            "This workflow revision was already requested. Check Monitor.",
+            "سبق طلب تشغيل هذا الانتقال للبطاقة. راجع المراقبة.",
+            "This card transition already requested a run. Check Monitor.",
           ),
         );
       if (result.review) {
@@ -569,8 +569,8 @@ export function Board() {
               </summary>
               <p>
                 {t(
-                  "عند الانتقال التلقائي سيُطلب تشغيل هذا الإصدار مرة واحدة وفق الأذونات. احفظ اللوحة وسير العمل أولاً.",
-                  "An automatic transition requests this workflow revision once under the current permissions. Save the board and workflow first.",
+                  "يُطلب تشغيل كل إصدار مرة واحدة لكل انتقال ومصدر على هذه البطاقة وفق الأذونات. احفظ اللوحة وسير العمل أولاً.",
+                  "Each transition and source can request this workflow revision once per card under the current permissions. Save the board and workflow first.",
                 )}
               </p>
               <div className="line">
@@ -702,6 +702,28 @@ export function Board() {
                 on={(value) => update({ state: value || "open" })}
               />
             </div>
+            <label className="check body">
+              <input
+                type="checkbox"
+                checked={selected.description !== undefined}
+                onChange={(e) =>
+                  update({
+                    description: e.target.checked
+                      ? (selected.base?.values?.description ?? "")
+                      : undefined,
+                  })
+                }
+              />
+              {t("مزامنة وصف التذكرة", "Sync issue description")}
+            </label>
+            {selected.description !== undefined && (
+              <Field
+                multi
+                label={t("وصف التذكرة", "Issue description")}
+                value={selected.description}
+                on={(description) => update({ description })}
+              />
+            )}
             <button
               className="body"
               disabled={!selected.issue || !syncLevels.includes(selected.level)}
@@ -718,7 +740,13 @@ export function Board() {
                 )}
                 {Object.keys(review.local).map((k) => {
                   const value = (v: string) =>
-                    k === "column" ? columnName(v) : v;
+                    k === "column" ? (
+                      columnName(v)
+                    ) : k === "description" ? (
+                      <pre dir="auto">{v}</pre>
+                    ) : (
+                      v
+                    );
                   return (
                     <div className="line row" key={k}>
                       <code>{k}</code>
@@ -736,7 +764,10 @@ export function Board() {
                             ["remote", "GitHub"],
                           ]}
                           value={choices[k]}
-                          on={(v) => resolve({ ...choices, [k]: v })}
+                          on={(v) => {
+                            wait(undefined);
+                            resolve({ ...choices, [k]: v });
+                          }}
                         />
                       ) : (
                         <span className="pill">
