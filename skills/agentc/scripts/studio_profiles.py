@@ -89,7 +89,7 @@ def resolve(config, node):
             isinstance(prompt, dict) and prompt.get("prompt"), f"Unknown prompt {key}"
         )
         result["prompt"] = prompt["prompt"]
-    if "prompt" in result:
+    if "prompt" in result and node.get("literalPrompt") is not True:
         result["prompt"] = _render(result["prompt"], variables)
     if variables:
         result["variables"] = variables

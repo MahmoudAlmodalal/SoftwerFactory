@@ -265,6 +265,10 @@ class Workspace:
             return studio_simulation.preview(self.root, self.home, doc)
         if action == "preview":
             plan = self.plan(doc, preview=True)
+            if doc.get("studio", {}).get("workflow", {}).get("factoryVersion") == 1:
+                from factory import projection
+                if plan["phase2"]["backlog"]["tasks"]:
+                    plan["factoryWorkflow"] = projection(plan)["workflow"]
             plan["diagrams"]["sources"] = {
                 key: diagrams.draw(key, plan["answers"])
                 for key in plan["design_contracts"] if key in diagrams.VIEWS

@@ -48,6 +48,7 @@ def plan_goal(goal, assets):
     check(isinstance(goal, str) and 0 < len(goal.strip()) <= 4000, "اكتب وصفاً للمشروع")
     goal = goal.strip()
     catalog = json.loads(assets["skills.json"])
+    text = factory_planner.positive_intent(goal)
     selected = {}
 
     def include(key):
@@ -59,7 +60,11 @@ def plan_goal(goal, assets):
         selected[key] = item
 
     for key, item in catalog.items():
-        if re.search(item["match"], goal, re.I):
+        if key == "checkout" and not any(
+            re.search(catalog[k]["match"], text, re.I) for k in ("catalog", "cart")
+        ):
+            continue
+        if re.search(item["match"], text, re.I):
             include(key)
     if "dashboard" in selected:
         if len(selected) == 1:
@@ -72,9 +77,19 @@ def plan_goal(goal, assets):
              allowed_paths=["models/" + k + ".json"])
         for k, item in selected.items()
     ]
-    pending = [title for title, pattern in EXTERNAL.items() if re.search(pattern, goal, re.I)]
+    pending = [title for title, pattern in EXTERNAL.items() if re.search(pattern, text, re.I)]
     if not features:
         pending.append(goal)
+    else:
+        for key, (pattern, title, _, _) in factory_planner.RULES.items():
+            if key not in selected and title not in pending and re.search(pattern, text, re.I):
+                pending.append(title)
+        patterns = [item["match"] for item in selected.values()]
+        patterns.extend(row[0] for row in factory_planner.RULES.values())
+        for clause in factory_planner.TERMS.split(text):
+            part = clause.strip()
+            if part and part not in pending and not any(re.search(p, part, re.I) for p in patterns):
+                pending.append(part)
     return {
         "goal": goal, "id": digest(agentc.dump([goal, assets, Path(__file__).read_text()]).encode())[:24],
         "limits": LIMITS, "pending": pending,
@@ -259,14 +274,30 @@ def agent_plan(root, home, plan, install=False, *, mode="balanced", payload=None
     agentc.prepare(proposal, root, home)
     work = proposal["phase2"]
     agentc.schedule(proposal, None)
+    preview = projection(proposal)
+    doc["studio"] = {"workflow": preview["workflow"]}
+    return {"doc": doc, "capabilities": info, "brief": brief, "blockers": preview["blockers"], "questions": proposal["questions"],
+            "skills": work["skills"]["matches"], "mcp": work["mcp"]["servers"]}
+
+
+def projection(proposal):
+    """Recompute generated nodes from the same reviewed inputs used for planning."""
+    work = proposal["phase2"]
     tasks = work["backlog"]["tasks"]
+    check(tasks, "أضف ميزة واحدة على الأقل")
     card = {"id": "factory", "tasks": [t["id"] for t in tasks]}
     preview = studio_board._preview({"cards": [card]}, card, tasks)
     graph = preview["workflow"]
-    graph.update(parallel=3, budget=doc["routing"]["tokens"])
-    doc["studio"] = {"workflow": graph}
-    return {"doc": doc, "capabilities": info, "brief": brief, "blockers": preview["blockers"], "questions": proposal["questions"],
-            "skills": work["skills"]["matches"], "mcp": work["mcp"]["servers"]}
+    graph.update(parallel=3, budget=work["team"]["token_limit"] or 0, factoryVersion=1)
+    answers = proposal["answers"]
+    requirements = {key: value for key, value in answers.items()
+                    if key not in {"studio", "routing", "features", "constraints", "reviews"}}
+    for node in graph["nodes"]:
+        if node["kind"] == "agent":
+            node["prompt"] += "\nProject requirements: " + json.dumps(
+                requirements, ensure_ascii=False, sort_keys=True)
+            node["literalPrompt"] = True
+    return preview
 
 
 def request(root, home, action, data):

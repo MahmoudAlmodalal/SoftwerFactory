@@ -132,6 +132,16 @@ def preview(root, home, doc):
     graph = workflow.compile_graph(raw)
     check(len(graph["nodes"]) <= 256, "Workflow exceeds 256 steps")
     blockers = []
+    if raw.get("factoryVersion") == 1:
+        import factory
+        from studio_api import Workspace
+
+        projection = factory.projection(Workspace(root, home).plan(doc, preview=True))
+        expected = projection["workflow"]
+        if any(raw[k] != expected[k] for k in ("nodes", "edges")):
+            blockers.append("تغيّرت خطة المصنع. حدّث الخطوات من المتطلبات وراجعها قبل التنفيذ.")
+        for issue in sorted({b for row in projection["blockers"].values() for b in row}):
+            blockers.append("Factory · " + issue)
     routing = {**settings(config)["routing"], **doc.get("routing", {})}
     ceiling = routing.get("tokens")
     check(

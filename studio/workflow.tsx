@@ -416,7 +416,7 @@ export function NodeFields({
 }
 
 export function Workflow() {
-  const { doc, t, edit } = useStudio();
+  const { doc, t, edit, plan } = useStudio();
   const [selected, select] = useState("");
   const [zoom, setZoom] = useState(1);
   const [drag, move] = useState<Step>();
@@ -636,6 +636,30 @@ export function Workflow() {
   }
   return (
     <section className="wf">
+      {!trail.length && raw?.factoryVersion === 1 && plan?.factoryWorkflow && (
+        <div className="note">
+          <p>
+            {t(
+              "بعد تعديل المتطلبات، أعد توليد الخطوات وراجعها. سيستبدل هذا تعديلات الخطوات اليدوية في المسودة.",
+              "After editing requirements, regenerate and review the steps. This replaces manual step changes in this draft.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              update({
+                ...graph,
+                nodes: plan.factoryWorkflow.nodes,
+                edges: plan.factoryWorkflow.edges,
+                budget: plan.factoryWorkflow.budget,
+              });
+              enter([]);
+            }}
+          >
+            {t("تحديث الخطوات من المتطلبات", "Refresh steps from requirements")}
+          </button>
+        </div>
+      )}
       {!trail.length && (
         <details className="wf-settings">
           <summary>{t("إعدادات سير العمل", "Workflow settings")}</summary>

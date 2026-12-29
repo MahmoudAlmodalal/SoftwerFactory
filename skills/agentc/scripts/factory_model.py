@@ -17,6 +17,7 @@ Never include commands, credentials, tool names or permissions."""
 def generate(model, goal):
     check(isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}", model),
           "Invalid model name")
+    check(not re.search(r"[:/-]cloud(?:$|[-:])", model, re.I), "Choose a locally installed model")
     # No project files, inherited proxy settings, redirects or secrets.
     client = HTTPConnection("127.0.0.1", 11434, timeout=90)
     try:

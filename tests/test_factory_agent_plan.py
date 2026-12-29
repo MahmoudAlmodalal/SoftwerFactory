@@ -60,3 +60,33 @@ class AgentPlan(unittest.TestCase):
         with self.assertRaises(ValueError):
             reply([feature])
         self.assertEqual(connection.return_value.close.call_count, 3)
+
+    def test_intent_and_unmatched_work(self):
+        self.assertFalse(self.plan["board"]["features"])
+        clinic = self.workspace.request("factory.plan", {"goal": "عيادة بدون دفع"})
+        self.assertEqual([f["id"] for f in clinic["board"]["features"]], ["booking"])
+        self.assertNotIn("payments", {f["id"] for f in self.workspace.request(
+            "factory.agents", clinic)["doc"]["features"]})
+        tasks = self.workspace.request("factory.plan", {"goal": "task tracker with comments and metrics"})
+        self.assertEqual(tasks["pending"], ["comments", "metrics"])
+
+    def test_stale_workflow_requires_refresh_and_literal_prompt(self):
+        p = self.workspace.request("factory.plan", {"goal": "Tasks {{name}}"})
+        result = self.workspace.request("factory.agents", p)
+        first = self.workspace.request("simulate", result)
+        self.assertIn("Factory · requirements", first["blockers"])
+        self.assertIn("{{name}}", first["graph"]["nodes"][1]["prompt"])
+        doc = result["doc"]
+        doc["features"][0]["acceptance"] = "verify the current revision"
+        stale = self.workspace.request("simulate", result)
+        self.assertTrue(any("تغيّرت" in b for b in stale["blockers"]))
+        doc["studio"]["workflow"] = self.workspace.request("preview", result)["factoryWorkflow"]
+        refreshed = self.workspace.request("simulate", result)
+        self.assertFalse(any("تغيّرت" in b for b in refreshed["blockers"]))
+        self.assertNotEqual(first["simulation"], refreshed["simulation"])
+
+    @patch("factory_model.HTTPConnection")
+    def test_no_cloud_model(self, connect):
+        with self.assertRaises(ValueError):
+            factory_model.generate("example:cloud", self.goal)
+        connect.assert_not_called()

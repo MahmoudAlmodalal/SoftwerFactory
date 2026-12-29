@@ -494,6 +494,12 @@ export function Factory({
       )}
       {plan && (
         <>
+          <small>
+            {t(
+              "وصفك يظهر في ملفات التسليم. لا تكتب أسراراً أو بيانات شخصية.",
+              "Your description is included in exports. Omit secrets and personal data.",
+            )}
+          </small>
           {!!plan.pending.length && (
             <p className="note">
               {t("خارج النسخة المحلية", "Outside the prototype")} ·{" "}

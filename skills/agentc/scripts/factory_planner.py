@@ -133,9 +133,19 @@ def validate_plan(payload):
     return result
 
 
+def positive_intent(goal):
+    """Remove explicit payment exclusions before matching features in either flow."""
+    return re.sub(
+        r"(?:بدون|دون|بلا|من غير|لا أريد|ما بدي)\s+(?:خاصية\s+)?(?:ال)?دفع(?:\s+(?:ال)?إلكتروني)?"
+        r"|\b(?:no|without)\s+(?:online\s+)?(?:payments?|checkout)\b", " ", goal, flags=re.I
+    ).strip()
+
+
 def draft(goal, local_features, pending):
     """Preserve local dependencies and expand new capabilities and free-text tasks."""
-    goal = _text(goal, 4000)
+    original = _text(goal, 4000)
+    goal = positive_intent(original)
+    check(goal, "اكتب ميزة مطلوبة للمشروع")
     features = {f["id"]: {field: f[field] for field in ("id", "title", "acceptance", "depends")}
                 for f in local_features}
     local = json.loads(Path(__file__).with_name("factory_skills.json").read_text())
@@ -150,7 +160,7 @@ def draft(goal, local_features, pending):
     patterns = [local[k]["match"] for k in features if k in local]
     clauses = [p.strip() for p in TERMS.split(goal) if p.strip()]
     # The factory reports the entire goal as pending when no local app matches.
-    extras = [item for item in pending if item.strip() != goal]
+    extras = [item for item in pending if item.strip() not in (goal, original)]
     for key, (pattern, title, _, acceptance) in RULES.items():
         if re.search(pattern, goal, re.I) or title in extras:
             features.setdefault(key, dict(id=key, title=title, acceptance=acceptance, depends=[]))
