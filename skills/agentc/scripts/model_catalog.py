@@ -108,26 +108,38 @@ def _write(cache, listings):
 def catalog(home: Path, refresh=False):
     home = Path(home)
     cache = home / ".cache/agentc/models.json"
+    data = _session_only.get(home)
+    if data is None:
+        data = _read(cache, 1_048_576)
+    local = {host: _choices(host, data[host]) for host in LIST_HOSTS
+             if isinstance(data.get(host), list)}
+    stale = data.get("stale", [])
+    if not isinstance(stale, list):
+        stale = []
     if refresh:
-        local = {host: _list_models(host, home) for host in LIST_HOSTS}
+        stale = []
+        for host in LIST_HOSTS:
+            models = _list_models(host, home)
+            if models:
+                local[host] = models
+            elif local.get(host):
+                stale.append(host)
+        snapshot = dict(local, stale=stale) if stale else local.copy()
         try:
-            _write(cache, local)
+            _write(cache, snapshot)
             _session_only.pop(home, None)
         except (OSError, RuntimeError):
-            _session_only[home] = local.copy()
-    elif home in _session_only:
-        local = _session_only[home].copy()
-    else:
-        data = _read(cache, 1_048_576)
-        local = {host: _choices(host, data[host]) for host in LIST_HOSTS
-                 if isinstance(data.get(host), list)}
+            _session_only[home] = snapshot
     local["codex"] = _codex(home)
-    return {
-        host: dict(models=list(local.get(host) or defaults),
-                   source="local" if local.get(host) else "fallback",
-                   required=host in ("agy", "opencode"))
-        for host, defaults in FALLBACK.items()
-    }
+    result = {}
+    for host, defaults in FALLBACK.items():
+        models = local.get(host)
+        source = "local" if models else "fallback"
+        if models and host in LIST_HOSTS and host in stale:
+            source = "stale"
+        result[host] = dict(models=list(models or defaults), source=source,
+                            required=host in LIST_HOSTS)
+    return result
 
 
 def validate_model(host, model, home):

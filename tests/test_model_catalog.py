@@ -91,7 +91,18 @@ print('--bad-option')
             check=True, stdout=subprocess.DEVNULL, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
         )
         with patch.dict(os.environ, PATH="/missing"):
-            self.assertEqual(catalog(self.home, refresh=True)["agy"]["source"], "fallback")
+            stale = catalog(self.home, refresh=True)
+        for host in ("agy", "opencode"):
+            self.assertEqual(stale[host], dict(data[host], source="stale"))
+        self.assertEqual(catalog(self.home), stale)
+        self.assertEqual(json.loads(cache.read_text())["stale"], ["agy", "opencode"])
+        # Successful refresh clears the marker only for the host that recovered.
+        (hosts / "agy").write_text("#!/bin/sh\nexit 0\n")
+        with patch.dict(os.environ, PATH=str(hosts)):
+            refreshed = catalog(self.home, refresh=True)
+        self.assertEqual(refreshed["agy"], stale["agy"])
+        self.assertEqual(refreshed["opencode"], data["opencode"])
+        self.assertEqual(catalog(self.home), refreshed)
 
     def test_linked_cache_is_ignored_and_nonzero_listings_are_discarded(self):
         other = self.home / "other"
@@ -107,5 +118,7 @@ print('--bad-option')
             validate_model("agy", "gemini-browser", self.home)
             cli.write_text("#!/bin/sh\necho gemini-failed\nexit 1\n")
             data = catalog(self.home, refresh=True)
-            self.assertEqual(data["agy"]["source"], "fallback")
+            self.assertEqual(data["agy"]["source"], "stale")
+            self.assertEqual(data["agy"]["models"], ["gemini-browser"])
+            self.assertEqual(data["opencode"]["source"], "fallback")
             self.assertEqual(list(other.iterdir()), [])
