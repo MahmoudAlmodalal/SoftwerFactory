@@ -1,0 +1,133 @@
+.monitor {
+  overflow-wrap: anywhere;
+}
+.run-picker {
+  margin-block-end: 16px;
+}
+.monitor code,
+.monitor button,
+.monitor .line > * {
+  max-width: 100%;
+}
+.run-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 18px;
+  background: #eef2f8;
+  color: #46546b;
+  font-size: 13px;
+  font-weight: 600;
+}
+.run-badge i {
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.run-badge[data-status="success"] {
+  background: #e1f7ef;
+  color: var(--primary);
+}
+.run-badge[data-status="running"] {
+  background: #e8f1ff;
+  color: #215bbd;
+}
+.run-badge:is([data-status="unknown"], [data-status="failure"]) {
+  background: #ffe8e8;
+  color: #ad3546;
+}
+.run-badge:is([data-status="paused"], [data-status="waiting"]) {
+  background: #fff1d9;
+  color: #8d5305;
+}
+.run-budget {
+  --tone: var(--primary);
+  margin-block-start: 18px;
+  font-size: 14px;
+}
+.run-budget[data-threshold="70"] {
+  --tone: #8d5305;
+}
+.run-budget:is([data-threshold="90"], [data-threshold="100"]) {
+  --tone: #ad3546;
+}
+.run-budget strong,
+.run-budget small {
+  color: var(--tone);
+}
+.run-budget small {
+  margin-top: 6px;
+}
+.run-meter {
+  display: flex;
+  height: 11px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #edf1f8;
+  position: relative;
+  margin: 9px 0;
+}
+.run-meter i:first-child {
+  background: var(--tone);
+}
+.run-meter i + i {
+  background: repeating-linear-gradient(
+    45deg,
+    #99b9e8 0px 4px,
+    #d4e3fa 4px 8px
+  );
+}
+.run-meter span {
+  position: absolute;
+  height: 100%;
+  border-inline-start: 2px solid white;
+}
+.run-scroll {
+  max-height: 380px;
+  overflow: auto;
+  padding: 5px;
+}
+.run-step {
+  width: 100%;
+  margin-bottom: 7px;
+  text-align: start;
+}
+.run-step[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: #65baaa;
+  background: #f0fbf7;
+}
+.run-detail {
+  background: #f5f7fb;
+  border-radius: 10px;
+  padding: 16px;
+  font-size: 14px;
+}
+.run-detail details {
+  margin-top: 12px;
+}
+.run-detail pre,
+.run-detail code {
+  background: white;
+}
+.run-event {
+  border-inline-start: 2px solid var(--line);
+  padding: 6px 14px;
+  font-size: 14px;
+  position: relative;
+}
+.run-event::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a8b5c9;
+  position: absolute;
+  inset-inline-start: -5px;
+  top: 12px;
+}
+.run-event:first-child::before {
+  background: var(--primary);
+}
