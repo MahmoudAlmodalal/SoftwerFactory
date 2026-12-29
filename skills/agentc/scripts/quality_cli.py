@@ -79,12 +79,16 @@ def github_status(args):
 
 def file_scenario(files, requirement, data):
     """Contract data names a UTF-8 file, optionally a top-level JSON key."""
-    text = files[data["path"]].decode("utf-8")
-    if set(data) == {"path"}:
-        return text
-    if set(data) == {"path", "key"}:
+    if (not isinstance(data, dict) or set(data) not in ({"path"}, {"path", "key"})
+            or not all(isinstance(value, str) for value in data.values())):
+        raise ValueError("Unsupported scenario")
+    try:
+        text = files[data["path"]].decode("utf-8")
+        if "key" not in data:
+            return text
         return json.loads(text)[data["key"]]
-    raise ValueError("Unsupported scenario")
+    except KeyError as exc:
+        raise quality.MissingObservation from exc
 
 
 def verify_scope(task, plan):
@@ -136,6 +140,8 @@ def verify(args):
     # Local mirror refs and reviews cannot authorize a remote merge or publication.
     return dict(mode="local", status=result["status"], gates=result.get("gates", {}),
                 failed=result.get("failed", {}), revision=result.get("revision"),
+                blockers=result.get("blockers", []), advice=result.get("advice", []),
+                exemptions=result.get("exemptions", {}),
                 audit=result.get("audit"), screenshot_sha256=result.get("screenshot_sha256"),
                 merge_allowed=False)
 
@@ -180,5 +186,10 @@ def main(argv):
                "passed": "نجحت الفحوص المحلية"}[report["status"]])
         for gate, result in report["gates"].items():
             print(gate, "نجاح" if result == "passed" else "فشل", *report["failed"][gate])
+        for check, reason in report["exemptions"].items():
+            print("غير منطبق", check, reason)
+        for kind, label in (("blockers", "مانع"), ("advice", "اقتراح")):
+            for item in report[kind]:
+                print(label, item["role"], item["requirement"])
         print("هذا التقرير لا يمنح إذن الدمج.")
     return code

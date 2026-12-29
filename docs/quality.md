@@ -173,6 +173,10 @@ a private (0700) Git mirror outside the project. Before dispatch, use
 `quality.seal` with `LocalProvider(..., scenario=quality_cli.file_scenario)`.
 This reader supports a UTF-8 file case with data `{"path":"message.txt"}`
 or a top-level JSON value with `{"path":"settings.json","key":"capacity"}`.
+A file or key can be absent from the baseline. The reference and candidate
+must contain it, even when its expected JSON value is `null`. Reports include
+public exemption reasons and review roles with requirement IDs. Private
+observations and reproduction steps stay in the coordinator store.
 For behavioral acceptance, device or browser evidence use a dedicated provider.
 The CLI cannot substitute a check command for a browser's page error log or preview.
 

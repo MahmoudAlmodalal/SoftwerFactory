@@ -138,6 +138,47 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(result["failed"]["acceptance"], ["combined"])
         self.assertFalse(result["merge_allowed"])
 
+    def test_new_file_and_null_field_need_matching_reference_and_candidate(self):
+        f = self.fixture
+        f.git("checkout", "-qb", "new-file", f.head)
+        (f.repo / "new.txt").write_text("ready")
+        f.value.write_text('{"capacity":1,"limit":null}')
+        f.git("add", ".")
+        f.git("commit", "-qm", "add file and nullable limit")
+        reference = f.git("rev-parse", "HEAD")
+        f.contract["cases"] = [
+            dict(requirement="R", data={"path": "new.txt"}, expected="ready"),
+            dict(requirement="R", data={"path": "settings.json", "key": "limit"}, expected=None),
+        ]
+        provider = f.provider()
+        provider._scenario = quality_cli.file_scenario
+        with self.assertRaises(quality.MissingObservation):
+            quality.seal(self.policy, f.contract, f.base, f.head, provider)
+        pins = self.plan["revision"]
+        pins["acceptance"] = quality.seal(
+            self.policy, f.contract, f.base, reference, provider)["acceptance"]
+        self.approve()
+        self.assertIn("hidden", invoke(self.args, 1)["failed"]["acceptance"])
+        f.git("checkout", "-qb", "updated", f.base)
+        f.git("merge", "--no-ff", "-qm", "candidate", reference)
+        pins.update(head=reference, candidate=f.git("rev-parse", "HEAD"))
+        for key, ref in self.plan["refs"].items():
+            f.git("update-ref", ref, pins[key])
+        self.approve()
+        self.assertEqual(invoke(self.args)["status"], "passed")
+
+    def test_report_includes_public_references_without_private_review_details(self):
+        self.plan["reviews"]["combined"]["findings"] = [
+            dict(kind="blocker", requirement="R", evidence="private", reproduce="private"),
+            dict(kind="advice", requirement="R"),
+        ]
+        self.approve()
+        result = invoke(self.args, 1)
+        self.assertEqual(result["exemptions"], self.fixture.contract["exemptions"])
+        for key in ("blockers", "advice"):
+            self.assertEqual(result[key], [dict(role="combined", requirement="R")])
+        self.assertNotIn("private", str(result))
+
     def test_factory_skill_update_requires_pinned_alias_mode_and_independent_review(self):
         f = self.fixture
         f.git("checkout", "-qb", "factory", f.base)
