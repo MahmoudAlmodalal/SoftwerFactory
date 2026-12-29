@@ -11,6 +11,7 @@ export type PlanState = {
   t: Lang;
   edit: Edit;
   go: (n: number) => void;
+  openPage: (key: string) => void;
   send: (action: string, data?: Doc) => Promise<void>;
   replace: (d: Doc) => void;
 };

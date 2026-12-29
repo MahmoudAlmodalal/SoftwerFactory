@@ -11,6 +11,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class StudioWorkflow(unittest.TestCase):
+    def test_workspace_routes_board_and_approval_requests(self):
+        import sys
+
+        sys.path.insert(0, str(ROOT / "skills/agentc/scripts"))
+        from studio_api import Workspace
+
+        workspace = Workspace(self.root, self.home)
+        permissions = workspace.request("permission.status", {})
+        self.assertEqual(permissions["pending"], [])
+        with self.assertRaises(ValueError):
+            workspace.request(
+                "save",
+                {
+                    "doc": {"studio": {"permissions": {"agent": "unsafe"}}},
+                    "etag": workspace.state()["etag"],
+                },
+            )
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

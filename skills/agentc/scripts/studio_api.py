@@ -1,9 +1,11 @@
 """Local project drafts for the CLI and the authenticated loopback Studio."""
 
 import argparse
+import importlib
 import json
 import re
 import secrets
+import sqlite3
 import sys
 import time
 from copy import deepcopy
@@ -23,6 +25,16 @@ from design_gate import fingerprint
 ASSETS = Path(__file__).resolve().parents[1] / "studio"
 BUILTIN = "python-project"
 LIMIT = 1_048_576
+SERVICES = {
+    "run": "studio_run",
+    "board": "studio_board",
+    "profile": "studio_profiles",
+    "connectors": "studio_connectors",
+    "handoff": "studio_handoff",
+    "permission": "studio_permissions",
+    "github": "studio_github",
+    "quality": "studio_quality",
+}
 
 
 class Conflict(ValueError):
@@ -171,10 +183,25 @@ class Workspace:
         previous = agentc.previous_revision(self.folder)
         agentc.schedule(result, previous)
         if generate:
-            agentc.save_project(self.folder, result, None, previous, create_revision=True)
+            agentc.save_project(
+                self.folder, result, None, previous, create_revision=True
+            )
         return result
 
     def request(self, action, data):
+        # The browser supplies proposals. Only the workspace selects project,
+        # persisted policy, external storage and trusted coordinator endpoints.
+        check(isinstance(action, str) and isinstance(data, dict), "Invalid request")
+        group, _, _ = action.partition(".")
+        if group in SERVICES:
+            with agentc.project_lock(self.root):
+                snapshot = self.state()
+                if data.get("etag") and data["etag"] != snapshot["etag"]:
+                    raise Conflict("Review the latest project before continuing")
+            service = importlib.import_module(SERVICES[group])
+            return service.request(
+                self.root, self.home, action, {**data, "saved": snapshot["saved"]}
+            )
         with agentc.project_lock(self.root):
             return self._request(action, data)
 
@@ -182,7 +209,7 @@ class Workspace:
         state = self.state()
         if data.get("patch") is not None:
             check(
-                action in {"preview", "draft", "save", "apply", "publish"},
+                action in {"preview", "simulate", "draft", "save", "apply", "publish"},
                 "Unexpected patch",
             )
         if action == "status":
@@ -207,10 +234,15 @@ class Workspace:
         doc = deepcopy(data.get("doc", state["doc"]))
         if "patch" in data:
             doc = merge(doc, data["patch"])
+        if action == "simulate":
+            import studio_simulation
+
+            return studio_simulation.preview(self.root, self.home, doc)
         if action == "preview":
             plan = self.plan(doc)
             plan["diagrams"]["sources"] = {
-                key: diagrams.draw(key, plan["answers"]) for key in plan["design_contracts"]
+                key: diagrams.draw(key, plan["answers"])
+                for key in plan["design_contracts"]
             }
             return plan
         if data.get("etag") != state["etag"]:
@@ -322,6 +354,8 @@ def server(workspace, port=0):
                 KeyError,
                 OSError,
                 RecursionError,
+                sqlite3.Error,
+                RuntimeError,
                 yaml.YAMLError,
             ) as exc:
                 self.reply(400, {"error": str(exc)[:500]})
@@ -345,6 +379,7 @@ def cli(argv):
                 "state",
                 "status",
                 "preview",
+                "simulate",
                 "draft",
                 "save",
                 "restore",

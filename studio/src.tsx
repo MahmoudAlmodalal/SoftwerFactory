@@ -28,12 +28,28 @@ import {
   HardDrive,
   Braces,
   ScanEye,
+  Waypoints,
+  Columns3,
+  KeyRound,
+  GitPullRequest,
+  ShieldCheck,
+  UsersRound,
+  Radio,
+  Plug,
   Undo2,
   X,
 } from "lucide-react";
 import { Doc, Context, api, useStudio, entries, Diff, Edit } from "./shared";
 import { Project, Definitions } from "./interview";
 import { Team, Skills, Features, Architecture, Budget, Library } from "./plan";
+import { Workflow as FlowEditor } from "./workflow";
+import { Board } from "./board";
+import { Permissions } from "./permissions";
+import { GitHub } from "./github";
+import { Quality } from "./quality";
+import { Profiles } from "./profiles";
+import { Monitor } from "./monitor";
+import { Connectors } from "./connectors";
 import "@fontsource-variable/vazirmatn";
 import "./style.css";
 
@@ -437,6 +453,14 @@ function App() {
     t("القوالب", "Templates"),
     t("سجل التغييرات", "History"),
     t("معاينة الأثر", "Review changes"),
+    t("سير العمل", "Workflow"),
+    t("لوحة المهام", "Board"),
+    t("الموافقات", "Approvals"),
+    t("فحوص الجودة", "Quality"),
+    "GitHub",
+    t("مكتبة الوكلاء", "Profiles"),
+    t("غرفة التحكم", "Monitor"),
+    t("الموصلات", "Connectors"),
   ];
   const icons = [
     LayoutDashboard,
@@ -451,6 +475,14 @@ function App() {
     Layers3,
     History,
     ScanEye,
+    Waypoints,
+    Columns3,
+    KeyRound,
+    ShieldCheck,
+    GitPullRequest,
+    UsersRound,
+    Radio,
+    Plug,
   ];
   if (!state || !plan)
     return (
@@ -479,10 +511,42 @@ function App() {
     <Library key="l" />,
     <Library key="h" history />,
     <Impact />,
+    <FlowEditor />,
+    <Board />,
+    <Permissions />,
+    <Quality />,
+    <GitHub />,
+    <Profiles />,
+    <Monitor />,
+    <Connectors />,
   ];
+  const openPage = (key: string) => {
+    const i = [
+      "workflow",
+      "board",
+      "permissions",
+      "quality",
+      "github",
+      "profiles",
+      "monitor",
+      "connectors",
+    ].indexOf(key);
+    if (i >= 0) go(i + 12);
+  };
   return (
     <Context.Provider
-      value={{ doc, state, plan, meta: state.meta, t, edit, go, send, replace }}
+      value={{
+        doc,
+        state,
+        plan,
+        meta: state.meta,
+        t,
+        edit,
+        go,
+        openPage,
+        send,
+        replace,
+      }}
     >
       {menu && (
         <button
@@ -504,7 +568,10 @@ function App() {
           <span className="dot" />
         </div>
         <nav>
-          {nav.slice(0, 11).map((title, i) => {
+          {[
+            0, 1, 12, 13, 18, 14, 15, 16, 3, 4, 17, 5, 19, 6, 7, 8, 2, 9, 10,
+          ].map((i) => {
+            const title = nav[i];
             const Icon = icons[i];
             return (
               <div key={i}>
@@ -536,7 +603,11 @@ function App() {
       </aside>
       <main>
         <header>
-          <button className="mobile" onClick={() => toggle(!menu)}>
+          <button
+            className="mobile"
+            aria-label={t("القائمة", "Menu")}
+            onClick={() => toggle(!menu)}
+          >
             <PanelLeft />
           </button>
           <span className="crumb">
