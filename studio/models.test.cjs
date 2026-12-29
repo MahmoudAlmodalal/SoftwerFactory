@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 
 async function run() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentc-models-"));
@@ -15,9 +15,17 @@ async function run() {
       mode: 0o700,
     });
   }
-  const server = spawn("./agentc", ["studio", "--project", project], {
-    env: { ...process.env, HOME: home, PATH: home + ":" + process.env.PATH },
+  const env = { ...process.env, HOME: home, PATH: home + ":/usr/bin:/bin" };
+  execFileSync("./agentc", ["--project", project, "--input", "-", "--save"], {
+    env,
+    input: JSON.stringify({
+      studio: {
+        agents: { dev: { title: "Dev", host: "claude", model: "sonnet" } },
+        routing: { models: { claude: "haiku" } },
+      },
+    }),
   });
+  const server = spawn("./agentc", ["studio", "--project", project], { env });
   server.stderr.pipe(process.stderr);
   let browser;
   try {
@@ -35,6 +43,22 @@ async function run() {
     await page.goto(url);
     await button("EN").click();
     await button("Agents").click();
+    const inherited = page
+      .locator(".line.row")
+      .filter({
+        has: page.getByText("claude", { exact: true }),
+      })
+      .getByRole("combobox");
+    assert.match(
+      await inherited.locator("option:checked").innerText(),
+      /Inherited.*haiku/,
+    );
+    await inherited.selectOption("opus");
+    await inherited.selectOption("");
+    assert.match(
+      await inherited.locator("option:checked").innerText(),
+      /Inherited.*haiku/,
+    );
     const agy = page
       .locator(".line.row")
       .filter({ has: page.getByText("agy", { exact: true }) });
@@ -72,6 +96,20 @@ async function run() {
     await host.selectOption("codex");
     assert.equal(await choice.inputValue(), "");
     assert.equal(await choice.locator('option[value="sonnet"]').count(), 0);
+    await button("Workflow").click();
+    await button("Add agent").click();
+    await page
+      .getByLabel("Assigned agent", { exact: true })
+      .selectOption("dev");
+    assert.match(
+      await choice.locator("option:checked").innerText(),
+      /Inherited.*sonnet/,
+    );
+    await host.selectOption("codex");
+    assert.equal(
+      await choice.locator("option:checked").innerText(),
+      "Tool default",
+    );
     console.log("Model exclusion, fallback and draft restoration passed");
   } finally {
     server.kill();

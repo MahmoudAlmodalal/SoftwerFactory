@@ -29,6 +29,7 @@ export function Team() {
       set((d.routing ??= {}), k, v);
     });
   const models = prefs.models;
+  const inherited = config({ studio: doc.studio }).routing.models;
   function exclusion(h: string) {
     if (!allowed.includes(h)) return t("معطّل", "Disabled");
     if (!team.detected.includes(h))
@@ -91,7 +92,8 @@ export function Team() {
                 {meta.modelHosts.includes(h) && (
                   <ModelField
                     host={h}
-                    value={models[h]}
+                    value={doc.routing?.models?.[h]}
+                    inherited={inherited[h]}
                     on={(v) =>
                       update("models", {
                         ...doc.routing?.models,

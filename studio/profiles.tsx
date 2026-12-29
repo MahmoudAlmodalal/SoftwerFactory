@@ -13,7 +13,7 @@ import {
   useStudio,
 } from "./shared";
 import { PermissionFields } from "./permissions";
-import { ModelField, RefreshModels } from "./models";
+import { ModelField, RefreshModels, resolveSelection } from "./models";
 
 function AgentFields({
   value,
@@ -27,9 +27,7 @@ function AgentFields({
   prompts: string[];
 }) {
   const { t, meta } = useStudio();
-  const host = value.host ?? pinned?.host;
-  const model =
-    value.model ?? (host === pinned?.host ? pinned?.model : undefined);
+  const {host, inherited} = resolveSelection(pinned, value);
   const update = (k: string, v: any) => {
     const next = { ...value };
     if (k === "host") delete next.model;
@@ -53,7 +51,8 @@ function AgentFields({
         {host && (
           <ModelField
             host={host}
-            value={model}
+            value={value.model}
+            inherited={inherited}
             on={(v) => update("model", v)}
           />
         )}

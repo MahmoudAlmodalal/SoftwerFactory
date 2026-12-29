@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useStudio } from "./shared";
+import { Doc, useStudio } from "./shared";
 
 export function RefreshModels() {
   const { t, meta, refreshModels } = useStudio();
@@ -53,27 +53,41 @@ export function RefreshModels() {
   );
 }
 
+export function resolveSelection(base: Doc = {}, selection: Doc = {}) {
+  const host = selection.host ?? base.host;
+  const inherited = host === base.host ? base.model : undefined;
+  return { host, inherited, model: selection.model ?? inherited };
+}
+
 export function ModelField({
   host,
   value,
+  inherited,
   on,
 }: {
   host: string;
   value?: string;
+  inherited?: string;
   on: (value: string) => void;
 }) {
   const { meta, t } = useStudio();
   const catalog = meta.modelCatalog?.[host];
   if (!catalog) return null;
-  const missing = value && !catalog.models.includes(value);
+  const effective = value || inherited;
+  const missing = effective && !catalog.models.includes(effective);
   const label = t("الموديل", "Model");
   return (
     <label className="field">
       <span>
-        {label} ·{" "}
+        {label} · {host} ·{" "}
         {catalog.source === "local"
           ? t("قائمة محلية", "Local list")
-          : t("قائمة احتياطية", "Fallback list")}
+          : catalog.source === "stale"
+            ? t(
+                "تعذّر التحديث · آخر قائمة محفوظة",
+                "Refresh failed · last saved list",
+              )
+            : t("قائمة احتياطية", "Fallback list")}
       </span>
       <select
         aria-label={label}
@@ -83,11 +97,13 @@ export function ModelField({
         onChange={(e) => on(e.target.value)}
       >
         <option value="">
-          {catalog.required
-            ? t("اختر موديلًا (مطلوب)", "Select a model (required)")
-            : t("افتراضي الأداة", "Tool default")}
+          {inherited
+            ? t("موروث", "Inherited") + " · " + inherited
+            : catalog.required
+              ? t("اختر موديلًا (مطلوب)", "Select a model (required)")
+              : t("افتراضي الأداة", "Tool default")}
         </option>
-        {missing && (
+        {missing && value && (
           <option value={value} disabled>
             {value} · {t("غير مدرج", "Not listed")}
           </option>

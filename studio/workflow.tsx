@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { Doc, Field, JsonField, Tags, entries, useStudio } from "./shared";
 import { NodePermissions } from "./permissions";
-import { ModelField, RefreshModels } from "./models";
+import { ModelField, RefreshModels, resolveSelection } from "./models";
 import "./workflow.css";
 
 const kinds = {
@@ -127,10 +127,11 @@ export function NodeFields({
   change: (patch: Doc) => void;
 }) {
   const { t, doc, meta } = useStudio();
-  const inheritedHost =
-    doc.studio?.agentOverrides?.[node.agent]?.host ??
-    doc.studio?.agents?.[node.agent]?.host;
-  const modelHost = node.host || inheritedHost;
+  const agent = resolveSelection(
+    doc.studio?.agents?.[node.agent],
+    doc.studio?.agentOverrides?.[node.agent],
+  );
+  const { host: modelHost, inherited } = resolveSelection(agent, node);
   const { kind, when = {}, github = {} } = node;
   const condition = (p: Doc) => change({ when: { ...when, ...p } });
   const git = (p: Doc) => change({ github: { ...github, ...p } });
@@ -201,6 +202,7 @@ export function NodeFields({
               <ModelField
                 host={modelHost}
                 value={node.model}
+                inherited={inherited}
                 on={(model) => change({ model: model || undefined })}
               />
               <RefreshModels />
