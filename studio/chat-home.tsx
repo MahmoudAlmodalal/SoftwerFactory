@@ -244,11 +244,11 @@ export function ChatHome({ ready }: { ready: boolean }) {
       )}
       {manual ? (
         <section className="chat-compose">
-          <h2>{t("شو بدك الوكيل ينجز؟", "What should the agent do?")}</h2>
+          <h2>{t("شو حاب تبني؟", "What would you like to build?")}</h2>
           <p>
             {t(
-              "اكتب طلبك أو اختر مهمة من القائمة. بنجهّز البطاقة ونحفظها في مسودة المشروع.",
-              "Describe the change or pick a task below. Studio prepares the card in your project draft.",
+              "اكتب فكرتك، ثم اختر التخطيط لتطبيق أو احفظ طلبك كبطاقة للوكيل.",
+              "Describe your idea, then plan an app or save a task for your agent.",
             )}
           </p>
           <form
@@ -261,8 +261,8 @@ export function ChatHome({ ready }: { ready: boolean }) {
               dir={text ? "auto" : t("rtl", "ltr")}
               aria-label={t("طلب جديد", "New request")}
               placeholder={t(
-                "مثلاً، حسّن البحث وأضف اختبارًا للنتائج الفارغة",
-                "For example, improve search and test empty results",
+                "مثلاً، بدي متجر مع سلة ولوحة متابعة",
+                "For example, build an online store with a cart and dashboard",
               )}
               rows={3}
               value={text}
