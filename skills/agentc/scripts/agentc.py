@@ -250,6 +250,9 @@ def generate(folder, plan, previous=None):
 
 def main():
     command = sys.argv[1:2]
+    if command == ["pilot"]:
+        import pilot
+        sys.exit(pilot.main(sys.argv[2:]))
     if command == ["demo"]:
         import pilot_delivery
         sys.exit(pilot_delivery.main(sys.argv[2:]))
@@ -279,7 +282,7 @@ def main():
         return cli(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog="Factory commands: doctor | guard rehearse | hosts status/select/probe | run | resume | github status | "
+        epilog="Factory commands: doctor | demo | pilot | guard rehearse | hosts configure/status/select/probe | run | resume | github status | "
                "quality verify | benchmark run/report | qualify | release status/rehearse/inspect | "
                "broker. Use COMMAND --help for details.",
     )

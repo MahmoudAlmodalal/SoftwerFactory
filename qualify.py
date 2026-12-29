@@ -215,13 +215,30 @@ TASKS = {
 TASKS = {key: [f"T{i:02d}" for i in ids] for key, ids in TASKS.items()}
 
 
-def pending(archive, lookup):
+def profile_requirements(profile):
+    if profile == "original":
+        return REQUIREMENTS, TASKS
+    if profile != "available-hosts":
+        raise ValueError("Unknown qualification profile")
+    checks = dict(REQUIREMENTS)
+    checks["live-host-validation"] = (
+        "codex", "agy", "gallery", "resume", "upgrade", "supervised", "isolated", "failover")
+    checks["subscription-benchmark"] = (
+        "measured", "matched", "independent", "agy", "gemini-4-neon-low", "skill-comparison", "20-runs")
+    checks["disposable-github-and-release"] += ("clinic", "exam", "sqlite-restore")
+    tasks = {k: [task for task in v if task not in ("T39", "T81")] for k, v in TASKS.items()}
+    tasks["live-host-validation"].append("AGY-01")
+    tasks["subscription-benchmark"].append("AGY-BASELINE")
+    return checks, tasks
+
+
+def pending(archive, lookup, requirements=REQUIREMENTS):
     """Read only authenticated coordinator receipts from outside the package."""
     digest = hashlib.sha256(archive).hexdigest()
     with ZipFile(io.BytesIO(archive)) as z:
         names = set(z.namelist())
     missing = []
-    for key, checks in REQUIREMENTS.items():
+    for key, checks in requirements.items():
         receipt = lookup(digest, key) if lookup else None
         if (
             not isinstance(receipt, dict) or receipt.get("digest") != digest
@@ -368,6 +385,8 @@ def revision():
 
 
 def report(command, args):
+    profile = getattr(args, "profile", "original")
+    requirements, tasks = profile_requirements(profile)
     commit = revision()
     if args.output and args.output.resolve().is_relative_to(ROOT):
         raise ValueError("Keep archives outside the checkout")
@@ -385,7 +404,7 @@ def report(command, args):
         raise ValueError("Require clean checkout")
     if commit:
         try:
-            ledger = evidence.Registry(ROOT, digest, commit, REQUIREMENTS, TASKS)
+            ledger = evidence.Registry(ROOT, digest, commit, requirements, tasks, profile=profile)
             if args.record:
                 result["recorded"] = ledger.record(*(p.read_bytes() for p in args.record))
             receipts = ledger.read()
@@ -398,15 +417,17 @@ def report(command, args):
             if args.record:
                 raise
             registry = "invalid"
-    remaining = pending(archive, lambda _, group: receipts.get(group))
+    remaining = pending(archive, lambda _, group: receipts.get(group), requirements)
     if not commit:
         remaining.append("clean-source-revision")
     if not remaining and command != "qualify":
         checked, _ = rehearse()
         if checked != archive or revision() != commit:
             raise ValueError("Source changed during qualification")
+    ready = "READY-FOR-REVIEW" if profile == "original" else "SUPERVISED-REVIEW"
     result.update(version=VERSION, commit=commit, registry=registry, pending=remaining,
-                  decision="HOLD" if remaining else "READY-FOR-REVIEW",
+                  profile=profile, decision="HOLD" if remaining else ready,
+                  excluded_tasks=[] if profile == "original" else ["T39", "T81"],
                   verified_tasks=sorted(t for row in receipts.values() for t in row["tasks"]),
                   evidence={k: {name: row[name] for name in
                                 ("author", "reviewer", "tested_at", "report_sha256")}
@@ -434,6 +455,7 @@ def cli(argv):
     command = argv[0]
     parser = argparse.ArgumentParser(prog="agentc " + ("release status" if command == "release" else command))
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--profile", choices=("original", "available-hosts"), default="original")
     parser.set_defaults(output=None, record=None)
     if command == "qualify":
         parser.add_argument("--output", type=Path)
@@ -448,7 +470,7 @@ def cli(argv):
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        print(f"تأهيل {VERSION} • {result['decision']}")
+        print(f"تأهيل {VERSION} • {args.profile} • {result['decision']}")
         print("بصمة الحزمة", result["digest"])
         print("نسخة المصدر", result["commit"] or "غير مثبّتة")
         print("سجل الأدلة", result["registry"])

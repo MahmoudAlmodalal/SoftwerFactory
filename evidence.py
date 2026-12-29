@@ -37,7 +37,7 @@ def _private(path, directory=False):
         raise PermissionError("Unsafe registry permissions")
 
 
-def _verify(envelope, keys, digest, commit, requirements, tasks):
+def _verify(envelope, keys, digest, commit, requirements, tasks, profile="original"):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -45,9 +45,15 @@ def _verify(envelope, keys, digest, commit, requirements, tasks):
         raise ValueError("Unexpected receipt")
     result = envelope["result"]
     group = result["requirement"]
-    if (set(result) != {"schema", "mode", "digest", "commit", "requirement", "tested_at",
-                       "author", "reviewer", "checks", "tasks", "report_sha256"}
-            or result["schema"] != "agentc.evidence.v1" or result["mode"] != "live"
+    fields = {"schema", "mode", "digest", "commit", "requirement", "tested_at",
+              "author", "reviewer", "checks", "tasks", "report_sha256"}
+    if profile == "available-hosts":
+        fields.update(("profile", "hosts"))
+        if result["profile"] != profile or result["hosts"] != ["agy", "codex"]:
+            raise ValueError("Wrong host profile")
+    if (set(result) != fields
+            or result["schema"] != "agentc.evidence.v1"
+            or result["mode"] != ("live" if profile == "original" else "supervised")
             or group not in requirements or result["digest"] != digest
             or result["commit"] != commit or not re.fullmatch("[a-f0-9]{40}|[a-f0-9]{64}", commit)
             or not re.fullmatch("[a-f0-9]{64}", digest)
@@ -86,6 +92,10 @@ def _report(raw, result):
     report = decode(raw)
     expected = {k: result[k] for k in ("mode", "commit", "digest", "requirement", "tested_at")}
     expected["decision"] = "ADVANCE" if result["requirement"] == "subscription-benchmark" else "PASS"
+    if result["mode"] == "supervised":
+        expected.update(profile=result["profile"], hosts=result["hosts"])
+        if result["requirement"] == "subscription-benchmark":
+            expected["decision"] = "MEASURED"
     artifacts = report.pop("artifacts", None) if isinstance(report, dict) else None
     if (report != expected or not isinstance(artifacts, dict)
             or set(artifacts) != set(result["tasks"])
@@ -97,15 +107,17 @@ def _report(raw, result):
 
 
 class Registry:
-    def __init__(self, root, digest, commit, requirements, tasks):
+    def __init__(self, root, digest, commit, requirements, tasks, *, profile="original"):
+        if profile not in ("original", "available-hosts"):
+            raise ValueError("Unsupported evidence profile")
         home = location()
         if (not home.is_absolute() or home.resolve() != home
                 or home.is_relative_to(root.resolve())):
             raise PermissionError("Registry must be external")
         self.keyring = home / "keys.json"
         self._keys()
-        self.db = home / "receipts.sqlite"
-        self.scope = digest, commit, requirements, tasks
+        self.db = home / ("receipts.sqlite" if profile == "original" else "available-hosts.sqlite")
+        self.scope = digest, commit, requirements, tasks, profile
 
     def _keys(self):
         _private(self.keyring.parent, directory=True)
