@@ -288,14 +288,17 @@ def _job(root, home, run, node, inputs):
         "stage": node.get("permissions"),
         "element": node.get("elementPermissions"),
     }
-    messages = [
-        m["text"]
-        for m in run["messages"]
+    # Messages are append-only. Capture exact positions before asynchronous dispatch.
+    positions = [
+        i
+        for i, m in enumerate(run["messages"])
         if (node.get("agent") or key) in m["targets"]
         and m["simulation"] == run["simulation"]
     ]
+    messages = [run["messages"][i]["text"] for i in positions]
     if row.get("review"):
         messages = row["instructions"]
+        positions = row.get("messagePositions", [])
     revision = fingerprint(
         [run["simulation"], run.get("recheck"), node, inputs, messages]
     )
@@ -346,16 +349,12 @@ def _job(root, home, run, node, inputs):
     row.update(status="running", attempt=attempt, reserved=cap)
     if node["kind"] == "agent":
         row["instructions"] = messages
+        row["messagePositions"] = positions
         recipient = node.get("agent") or key
-        for message in run["messages"]:
-            if (
-                message["simulation"] == run["simulation"]
-                and recipient in message["targets"]
-                and message["text"] in messages
-            ):
-                message.setdefault("delivery", {}).setdefault(recipient, "pending")
-                if message["delivery"][recipient] == "pending":
-                    message["delivery"][recipient] = "prepared"
+        for i in positions:
+            delivery = run["messages"][i].setdefault("delivery", {})
+            if delivery.get(recipient) != "submitted":
+                delivery[recipient] = "prepared"
         row.update(
             host=node["host"], model=node.get("model"), agent=node.get("agent") or key
         )
@@ -515,13 +514,8 @@ def _settle(run, node, future):
             "review",
         ):
             recipient = node.get("agent") or key
-            for message in run["messages"]:
-                if (
-                    message["simulation"] == run["simulation"]
-                    and recipient in message["targets"]
-                    and message["text"] in row["instructions"]
-                ):
-                    message.setdefault("delivery", {})[recipient] = "submitted"
+            for i in row.get("messagePositions", []):
+                run["messages"][i]["delivery"][recipient] = "submitted"
     except Exception:  # noqa: BLE001 - any worker exception leaves its reservation unresolved
         status = row["status"] = "unknown"
     if status == "pending":

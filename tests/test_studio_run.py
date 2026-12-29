@@ -329,6 +329,53 @@ os._exit(0 if result['status']=='running' else 1)
         )
         self.assertEqual(rows["bo"]["output"]["objective"], "Draft\n@bo Review")
 
+    def test_identical_guidance_sent_during_a_job_stays_pending(self):
+        from threading import Event
+        from unittest.mock import patch
+
+        entered, release = Event(), Event()
+
+        def run_agent(*args):
+            entered.set()
+            release.wait(3)
+            return {"status": "success", "used": 1, "output": {"reason": "passed"}}
+
+        run = self.start(
+            [
+                {"kind": "approval", "id": "gate"},
+                {
+                    "kind": "agent",
+                    "id": "dev",
+                    "host": "codex",
+                    "tokens": 10,
+                    "prompt": "Build",
+                    "paths": ["x"],
+                },
+            ],
+            [{"source": "gate", "target": "dev"}],
+            budget=10,
+        )
+
+        def send():
+            return self.call("message", id=run["id"], targets=["dev"], text="Repeat")
+
+        earlier = send()
+        with patch("studio_run.execute", side_effect=run_agent):
+            self.call(
+                "decide",
+                id=run["id"],
+                node="gate",
+                decision="approve",
+                revision=earlier["revision"],
+            )
+            self.assertTrue(entered.wait(2))
+            send()
+            release.set()
+            messages = self.settled()["messages"]
+        self.assertEqual(
+            [m["delivery"]["dev"] for m in messages], ["submitted", "pending"]
+        )
+
     def test_check_failure_stops_following_work(self):
         (self.root / "bad.py").write_text("if")
         self.start(
@@ -393,6 +440,50 @@ os._exit(0 if result['status']=='running' else 1)
         self.assertEqual(resumed["graph"]["nodes"][0]["when"]["value"], True)
         self.assertEqual(resumed["states"]["ready"]["attempt"], 1)
         self.assertEqual(resumed["states"]["go"]["status"], "waiting")
+
+    def test_change_of_head_invalidates_passed_checks_and_their_dependents(self):
+        def git(*args):
+            return subprocess.check_output(
+                ["git", *args], cwd=self.root, text=True
+            ).strip()
+
+        def commit():
+            git("add", "app.py")
+            git(
+                "-c",
+                "user.email=ac@example.test",
+                "-c",
+                "user.name=Studio",
+                "commit",
+                "-qm",
+                "test",
+            )
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        app = self.root / "app.py"
+        app.write_text("a=1")
+        head = commit()
+        app.write_text("invalid(")
+        nodes = [
+            {"id": "check", "kind": "check"},
+            {"id": "decision", "kind": "approval"},
+        ]
+        edges = [{"source": "check", "target": "decision"}]
+        checks = [
+            {"id": "python-syntax", "required": True, "runner": "local", "stage": "pre"}
+        ]
+        run = self.start(nodes, edges, checks=checks)
+        checked = self.settled()
+        self.assertEqual(checked["states"]["check"]["output"]["sha"], head)
+        self.assertEqual(checked["states"]["check"]["status"], "success")
+        paused = self.call("pause", id=run["id"])
+        commit()
+        new = self.preview(nodes, edges, checks=checks)
+        impact = self.call(
+            "impact", id=run["id"], revision=paused["revision"], simulation=new
+        )
+        self.assertIn("check", impact["affected"])
 
     def test_review_gate_requires_separate_evidence_bound_to_the_attempt(self):
         from design_gate import DecisionStore
