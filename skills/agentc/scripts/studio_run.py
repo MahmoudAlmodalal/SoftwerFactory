@@ -236,9 +236,12 @@ def execute(root, home, node, context):
             )
     elif status == "blocked" and row.get("used"):
         outcome = "failure"
+    output = dict(scope, reason=status)
+    if row.get("rejected"):
+        output["rejected"] = row["rejected"]
     return {
         "status": outcome,
-        "output": dict(scope, reason=status),
+        "output": output,
         "used": row.get("used", 0),
     }
 

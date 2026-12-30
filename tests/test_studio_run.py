@@ -222,6 +222,24 @@ class StudioRun(unittest.TestCase):
                 decision="approve",
             )
 
+    def test_rejected_proposal_reports_only_its_fixed_reason(self):
+        from unittest.mock import patch
+        node = {"id": "build", "kind": "agent", "prompt": "Write tests",
+                "host": "codex", "model": "example", "paths": ["tests.py"],
+                "tokens": 100}
+        report = {"state": "blocked", "tasks": {"build": {
+            "state": "blocked", "used": 40, "attempt": 1, "rejected": "edit_not_found"}}}
+        with patch.object(studio_run, "_route", lambda n, a: n), \
+                patch.object(studio_run, "_store", lambda r, h: None), \
+                patch.object(studio_run, "Policy", lambda *a: None), \
+                patch.object(studio_run, "_scope", lambda n, c: {"plan": "p"}), \
+                patch.object(studio_run, "_guarded", lambda *a, **k: ("ready", (None, None))), \
+                patch.object(studio_run.host_cli, "_dispatch", lambda *a: report):
+            result = studio_run.execute(self.root, self.home, node, {"attempt": 1})
+        self.assertEqual(result["status"], "failure")
+        self.assertEqual(result["output"], {"plan": "p", "reason": "blocked",
+                                            "rejected": "edit_not_found"})
+
     def test_interrupted_worker_never_replays_without_reconciliation(self):
         token = self.preview(
             [
