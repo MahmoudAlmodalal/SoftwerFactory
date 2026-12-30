@@ -220,8 +220,11 @@ def execute(task, context, active_skills, *, project_remaining, runner, retry=No
             "tokens": limit,
             "skills": {name: active_skills[name] for name in task["skills"]},
             "instruction": (
-                "Return only JSON with files (changed path to full text) and evidence "
-                "(list of strings). A null context entry authorizes creation of that exact file."
+                "Return only JSON with evidence (list of strings) and the changes. "
+                "Prefer edits: changed path to a list of {find, replace}, where each find "
+                "is copied exactly from that file and occurs there once. Use files "
+                "(changed path to full text) only for a new file or a rewrite. "
+                "A null context entry authorizes creation of that exact file."
             ),
         },
         sort_keys=True,
@@ -268,6 +271,27 @@ def _proposal(runner, host, prompt, limit, files, argv):
     return proposal(message, tokens, files)
 
 
+def _apply_edits(edits, files, whole):
+    """Apply exact find/replace edits, or return None when any edit is ambiguous."""
+    if not isinstance(edits, dict):
+        return None
+    out = {}
+    for path, steps in edits.items():
+        text = files.get(path)
+        if (path in whole or not isinstance(text, str) or not isinstance(steps, list)
+                or not steps):
+            return None
+        for step in steps:
+            if (not isinstance(step, dict) or set(step) != {"find", "replace"}
+                    or not isinstance(step["find"], str) or not step["find"]
+                    or not isinstance(step["replace"], str)
+                    or text.count(step["find"]) != 1):
+                return None
+            text = text.replace(step["find"], step["replace"], 1)
+        out[path] = text
+    return out
+
+
 def proposal(message, tokens, files):
     """Build a diff only for exact paths present in the supplied context."""
     blocked = {"status": "blocked", "tokens": tokens}
@@ -277,15 +301,23 @@ def proposal(message, tokens, files):
         return blocked
     if (
         not isinstance(result, dict)
-        or set(result) != {"files", "evidence"}
-        or not isinstance(result["files"], dict)
-        or not result["files"]
+        or "evidence" not in result
+        or not set(result) - {"evidence"}
+        or not set(result) <= {"files", "edits", "evidence"}
+        or not isinstance(result.get("files", {}), dict)
         or not isinstance(result["evidence"], list)
         or not all(isinstance(item, str) for item in result["evidence"])
     ):
         return blocked
+    changed = dict(result.get("files", {}))
+    edits = _apply_edits(result.get("edits", {}), files, changed)
+    if edits is None:
+        return blocked
+    changed.update(edits)
+    if not changed:
+        return blocked
     patch = []
-    for path, text in result["files"].items():
+    for path, text in changed.items():
         if (path not in files or not isinstance(text, str) or "\0" in text
                 or text == files[path] or (files[path] is None and not text)):
             return blocked
@@ -306,7 +338,7 @@ def proposal(message, tokens, files):
             )
     return {
         "status": "review",
-        "files": sorted(result["files"]),
+        "files": sorted(changed),
         "patch": "".join(patch),
         "evidence": result["evidence"],
         "tokens": tokens,
