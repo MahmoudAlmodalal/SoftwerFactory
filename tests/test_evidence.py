@@ -1,4 +1,5 @@
 """Only throwaway keys and temporary stores. These cases never qualify a release."""
+from contextlib import closing
 import hashlib
 import io
 import json
@@ -103,7 +104,7 @@ class Ledger(unittest.TestCase):
         self.assertFalse(self.open().read())
         self.digest, self.commit = "a" * 64, "d" * 40
         self.assertFalse(self.open().read())
-        with sqlite3.connect(self.ledger.db) as db:
+        with closing(sqlite3.connect(self.ledger.db)) as db, db:
             db.execute("UPDATE evidence SET envelope=?", (self.receipt(),))
         with self.assertRaises(ValueError):
             self.ledger.read()
