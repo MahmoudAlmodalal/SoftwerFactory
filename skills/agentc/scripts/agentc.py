@@ -326,8 +326,26 @@ def schedule(plan, previous):
     planning.bind(plan, previous)
 
 
+START_MENU = """AgentC · مصنع البرمجيات
+
+ابدأ من هنا:
+  ./agentc studio            افتح اللوحة في المتصفح (الأسهل)
+  ./agentc doctor            افحص ما هو مثبّت وما ينقص
+  ./agentc --project مجلد-مشروعك --interview
+                             أجب عن أسئلة مشروعك هنا في الطرفية
+
+للتفاصيل: README.md
+لكل الخيارات: ./agentc --help
+"""
+
+
 def main():
     command = sys.argv[1:2]
+    if not command and sys.stdin.isatty() and sys.stdout.isatty():
+        # A person typing the bare command gets a short menu. Agents and
+        # scripts, which never run on a terminal, keep the JSON preview.
+        print(START_MENU, end="")
+        return 0
     if command == ["pilot"]:
         import pilot
         sys.exit(pilot.main(sys.argv[2:]))
