@@ -159,7 +159,8 @@ class RunnerTests(unittest.TestCase):
 
     def test_deny_scope_escape_and_hold_uncertain_usage(self):
         for host, count in (("claude", 13), ("codex", 10)):
-            self.assertEqual(self.execute(host, "escape"), {"status": "blocked", "tokens": count})
+            self.assertEqual(self.execute(host, "escape"),
+                             {"status": "blocked", "tokens": count, "reason": "unknown_path"})
         for mode in ("flood", "error", "wait"):
             with self.subTest(mode=mode):
                 self.assertEqual(self.execute(mode=mode), {"status": "unknown", "tokens": 18})

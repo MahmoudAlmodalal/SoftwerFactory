@@ -253,6 +253,8 @@ def execute(gate, project, head, task, attempt, base, control, dependencies,
             if attempt["worker"] in subscription.COMMANDS:
                 proposal = propose(task, attempt, work, runner, active_skills, project)
                 result = {"status": proposal["status"], "tokens": proposal["tokens"]}
+                if proposal.get("reason") in subscription.REJECTIONS:
+                    result["diagnosis"] = "proposal " + proposal["reason"]
                 if "reservation" in proposal:
                     result["reservation"] = proposal["reservation"]
                 if proposal["status"] == "review":

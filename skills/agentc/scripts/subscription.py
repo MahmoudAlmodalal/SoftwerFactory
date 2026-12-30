@@ -271,34 +271,49 @@ def _proposal(runner, host, prompt, limit, files, argv):
     return proposal(message, tokens, files)
 
 
+# Fixed reasons for a rejected proposal. They never quote the host's reply,
+# so operators and later attempts can see them without leaking content.
+REJECTIONS = (
+    "not_json", "wrong_shape", "unknown_path", "no_change",
+    "edit_not_found", "edit_not_unique", "edit_on_new_file",
+)
+
+
 def _apply_edits(edits, files, whole):
-    """Apply exact find/replace edits, or return None when any edit is ambiguous."""
+    """Apply exact find/replace edits. Return (texts, None) or (None, reason)."""
     if not isinstance(edits, dict):
-        return None
+        return None, "wrong_shape"
     out = {}
     for path, steps in edits.items():
-        text = files.get(path)
-        if (path in whole or not isinstance(text, str) or not isinstance(steps, list)
-                or not steps):
-            return None
+        if path not in files or path in whole:
+            return None, "unknown_path"
+        text = files[path]
+        if text is None:
+            return None, "edit_on_new_file"
+        if not isinstance(steps, list) or not steps:
+            return None, "wrong_shape"
         for step in steps:
             if (not isinstance(step, dict) or set(step) != {"find", "replace"}
                     or not isinstance(step["find"], str) or not step["find"]
-                    or not isinstance(step["replace"], str)
-                    or text.count(step["find"]) != 1):
-                return None
+                    or not isinstance(step["replace"], str)):
+                return None, "wrong_shape"
+            found = text.count(step["find"])
+            if found != 1:
+                return None, "edit_not_found" if found == 0 else "edit_not_unique"
             text = text.replace(step["find"], step["replace"], 1)
         out[path] = text
-    return out
+    return out, None
 
 
 def proposal(message, tokens, files):
     """Build a diff only for exact paths present in the supplied context."""
-    blocked = {"status": "blocked", "tokens": tokens}
+    def blocked(reason):
+        return {"status": "blocked", "tokens": tokens, "reason": reason}
+
     try:
         result = json.loads(message)
     except (ValueError, TypeError, RecursionError):
-        return blocked
+        return blocked("not_json")
     if (
         not isinstance(result, dict)
         or "evidence" not in result
@@ -308,23 +323,27 @@ def proposal(message, tokens, files):
         or not isinstance(result["evidence"], list)
         or not all(isinstance(item, str) for item in result["evidence"])
     ):
-        return blocked
+        return blocked("wrong_shape")
     changed = dict(result.get("files", {}))
-    edits = _apply_edits(result.get("edits", {}), files, changed)
-    if edits is None:
-        return blocked
+    edits, reason = _apply_edits(result.get("edits", {}), files, changed)
+    if reason:
+        return blocked(reason)
     changed.update(edits)
     if not changed:
-        return blocked
+        return blocked("no_change")
     patch = []
     for path, text in changed.items():
-        if (path not in files or not isinstance(text, str) or "\0" in text
-                or text == files[path] or (files[path] is None and not text)):
-            return blocked
+        if path not in files:
+            return blocked("unknown_path")
+        if (not isinstance(text, str) or "\0" in text
+                or (files[path] is None and not text)):
+            return blocked("wrong_shape")
+        if text == files[path]:
+            return blocked("no_change")
         try:
             text.encode("utf-8")
         except UnicodeError:
-            return blocked
+            return blocked("wrong_shape")
         for line in difflib.unified_diff(
             _lines(files[path] or ""),
             _lines(text),

@@ -12,7 +12,7 @@ import runtime
 from broker import LocalBroker, _arabic
 from guard import LocalGuard
 from policy import Policy
-from subscription import COMMANDS, ambiguous_billing, command
+from subscription import COMMANDS, REJECTIONS, ambiguous_billing, command
 from subscription_runner import Host
 
 
@@ -98,6 +98,10 @@ def _dispatch(args, broker):
             item["reason"] = row["approval"].get("reason", "approval_required")
         if row["history"] and "sha256" in row["history"][-1]:
             item["sha256"] = row["history"][-1]["sha256"]
+        # Only the fixed rejection codes, never the host's own words.
+        diagnosis = row["history"][-1].get("diagnosis", "") if row["history"] else ""
+        if diagnosis.startswith("proposal ") and diagnosis[9:] in REJECTIONS:
+            item["rejected"] = diagnosis[9:]
         tasks[key] = item
     report = dict(state=state.get("status", "passed"), tasks=tasks, used=state.get("used", 0))
     if "status" not in state:
