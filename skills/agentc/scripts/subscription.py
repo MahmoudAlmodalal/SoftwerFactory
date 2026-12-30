@@ -58,7 +58,8 @@ def command(host, model=None):
 
 def wire_prompt(host, text):
     if host == "agy":
-        return json.dumps({"event": "user", "message": {"content": text}}) + "\n"
+        return json.dumps({"event": "user", "message": {"content": text}},
+                          ensure_ascii=False) + "\n"
     return text
 
 
@@ -224,6 +225,9 @@ def execute(task, context, active_skills, *, project_remaining, runner, retry=No
             ),
         },
         sort_keys=True,
+        # Raw UTF-8 and no padding: escaped Arabic costs about a third more prompt.
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     prompt = wire_prompt(host, prompt)
     account = runner.reserve(host, prompt, limit)
