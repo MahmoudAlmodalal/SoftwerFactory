@@ -1,0 +1,60 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python suite
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system Python and PyYAML
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml bubblewrap
+      - name: Run unit tests
+        run: python3 -B -m unittest discover -s tests
+
+  studio:
+    name: Studio bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - name: Install Studio dependencies
+        working-directory: studio
+        run: npm ci --ignore-scripts
+      - name: Type-check and rebuild the bundle
+        working-directory: studio
+        run: npm run build
+      - name: Check the committed bundle matches the source
+        run: git diff --exit-code -- skills/agentc/studio
+
+  browser:
+    name: Browser journeys
+    runs-on: ubuntu-24.04
+    # Chromium journeys are new to CI. Report them without blocking merges
+    # until they have passed reliably a few times.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install system Python and PyYAML
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml bubblewrap
+      - name: Install rendering tools
+        run: npm install --prefix "$HOME/.cache/agentc-tools" --ignore-scripts mermaid@11.17.2 playwright-core@1.61.1
+      - name: Run suite with browser checks
+        run: |
+          export NODE_PATH="$HOME/.cache/agentc-tools/node_modules"
+          export AGENTC_CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          AGENTC_BROWSER_TEST=1 python3 -B -m unittest discover -s tests
