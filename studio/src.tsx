@@ -798,7 +798,10 @@ function App() {
           AgentC <i>Studio</i>
         </div>
         <Switcher {...guard} />
-        <nav className={guided ? "guided-nav" : undefined}>
+        <nav
+          className={guided ? "guided-nav" : undefined}
+          aria-label={t("صفحات المشروع", "Project pages")}
+        >
           {(guided
             ? [0, 13, 18, 4, 14, 20]
             : stages.flatMap((s) => s.pages)
@@ -813,6 +816,7 @@ function App() {
                 {stage && <small>{stage.title}</small>}
                 <button
                   className={page === i ? "active" : ""}
+                  aria-current={page === i ? "page" : undefined}
                   onClick={() => go(i)}
                 >
                   <Icon />
@@ -831,6 +835,7 @@ function App() {
         {!guided && (
           <button
             className={"local" + (page === 20 ? " active" : "")}
+            aria-current={page === 20 ? "page" : undefined}
             onClick={() => go(20)}
           >
             <Settings />
