@@ -18,60 +18,60 @@ import { ChatHome, HomeBar } from "./chat-home";
 export function explain(reason: string, t: Lang) {
   const messages: Record<string, string> = {
     host_disabled: t(
-      "فعّل الوكيل في إعدادات الوكلاء أو اختر بديلًا.",
-      "Enable the host under Agents or select another one.",
+      "هذا الوكيل متوقف. شغّله من صفحة الوكلاء، أو اختر وكيلًا غيره.",
+      "This agent is turned off. Turn it on under Agents, or pick another one.",
     ),
     host_missing: t(
-      "ثبّت الأداة وفعّلها في الوكلاء أو اختر وكيلًا آخر.",
-      "Install and enable this host or select another one.",
+      "هذا الوكيل غير مثبّت على جهازك. ثبّته ثم شغّله من صفحة الوكلاء، أو اختر وكيلًا غيره.",
+      "This agent isn't installed on this computer. Install it and turn it on under Agents, or pick another one.",
     ),
     model_missing: t(
-      "اختر نموذجًا لهذه الأداة.",
-      "Choose a model for this host.",
+      "اختر النموذج الذي سيعمل به هذا الوكيل.",
+      "Choose the model this agent should use.",
     ),
     model_unlisted: t(
-      "حدّث القائمة واختر نموذجًا متاحًا.",
-      "Refresh the list and select an available model.",
+      "النموذج المختار لم يعد في القائمة. اضغط تحديث ثم اختر نموذجًا متاحًا.",
+      "The chosen model is no longer listed. Refresh the list and pick an available one.",
     ),
     login_unverified: t(
-      "لم يتم التحقق بعد. يفحص المنسّق حساب الوكيل قبل إرسال المهمة.",
-      "Not verified yet. The coordinator checks the host before dispatch.",
+      "لم نتأكد بعد من تسجيل دخولك في هذا الوكيل. يتحقق AgentC منه قبل إرسال المهمة.",
+      "Your sign-in to this agent isn't confirmed yet. AgentC checks it before sending the task.",
     ),
     files_missing: t(
-      "اختر ملفًا واحدًا على الأقل.",
-      "Select at least one file.",
+      "اختر ملفًا واحدًا على الأقل ليعمل عليه الوكيل.",
+      "Select at least one file for the agent to work on.",
     ),
     files_invalid: t(
-      "أزل الملفات المفقودة أو غير المسموحة وأعد الاختيار.",
-      "Remove missing or disallowed files and reselect.",
+      "بعض الملفات المختارة غير موجودة أو غير مسموح بها. أزلها واختر من جديد.",
+      "Some selected files are missing or not allowed. Remove them and select again.",
     ),
     budget_missing: t(
-      "أدخل عددًا صحيحًا موجبًا.",
-      "Enter a positive whole number.",
+      "اكتب حد التوكنز كرقم صحيح أكبر من صفر، مثل 20000.",
+      "Enter the token limit as a whole number above zero, such as 20000.",
     ),
     budget_exceeded: t(
-      "خفّض الحد ليتناسب مع ميزانية المشروع.",
-      "Reduce the limit to fit the project budget.",
+      "هذا الحد أكبر مما تبقى في ميزانية المشروع. خفّضه ليتناسب معها.",
+      "This limit is more than the project budget has left. Lower it to fit.",
     ),
     git_required: t(
-      "افتح مستودع Git محليًا فيه نسخة محفوظة واحدة على الأقل.",
-      "Open a local Git checkout with at least one commit.",
+      "يحتاج AgentC مجلد مشروع فيه Git ونسخة محفوظة واحدة على الأقل. من الطرفية داخل المجلد: git init ثم git add . ثم git commit -m \"start\"",
+      "AgentC needs a project folder with Git and at least one commit. In a terminal inside the folder: git init, then git add ., then git commit -m \"start\"",
     ),
     coordinator_missing: t(
-      "يلزم إعداد المنسّق الموثوق على هذا الجهاز.",
-      "Configure the trusted coordinator on this machine.",
+      "المنسّق الذي يرسل المهام بأمان غير مُعدّ على هذا الجهاز. شغّل ./agentc doctor لترى الخطوة التالية.",
+      "The coordinator that sends tasks safely isn't set up on this computer. Run ./agentc doctor to see the next step.",
     ),
     host_unconfigured: t(
-      "الوكيل غير مربوط بالمنسّق. راجع إعداداته أو اختر وكيلًا آخر.",
-      "Register this host with the coordinator or choose another one.",
+      "هذا الوكيل غير مربوط بالمنسّق بعد. شغّل ./agentc doctor لترى ما ينقص، أو اختر وكيلًا آخر.",
+      "This agent isn't connected to the coordinator yet. Run ./agentc doctor to see what's missing, or pick another agent.",
     ),
     guard_invalid: t(
-      "راجع ملفات العزل وصلاحياتها والبصمات المعتمدة.",
-      "Verify the isolation configuration, permissions and binary pins.",
+      "إعداد العزل الذي يحمي جهازك أثناء التشغيل غير سليم. شغّل ./agentc doctor لترى السبب والخطوة التالية.",
+      "The isolation that protects your computer during a run isn't set up correctly. Run ./agentc doctor to see why and what to do next.",
     ),
     ambiguous_billing: t(
-      "راجع مصدر الفوترة وأعد تشغيل Studio ببيئة خالية من مفاتيح API.",
-      "Resolve ambiguous billing and restart Studio without API keys.",
+      "في بيئتك مفتاح API، فقد تُحسب التكلفة عليه بدل اشتراكك. أغلق Studio، وأزل المفتاح من البيئة، ثم شغّله من جديد.",
+      "An API key is set in your environment, so the cost could go to it instead of your subscription. Close Studio, remove the key from the environment, then start it again.",
     ),
     approval_required: t(
       "يُنشأ الطلب بعد حفظ المسار وتأكيد التشغيل. كل موافقة مطلوبة منفصلة.",
