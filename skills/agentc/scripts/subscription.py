@@ -305,13 +305,27 @@ def _apply_edits(edits, files, whole):
     return out, None
 
 
+# A reply that is one fenced JSON block and nothing else. Agents often fence
+# JSON even when asked not to; rejecting it wastes a whole paid run.
+_FENCED = re.compile(r"\A\s*```(?:json)?[ \t]*\n(.*)\n[ \t]*```\s*\Z", re.S)
+
+
+def _unfence(message):
+    if isinstance(message, str):
+        match = _FENCED.match(message)
+        if match:
+            # Two blocks leave a fence inside the body, which then fails JSON.
+            return match.group(1)
+    return message
+
+
 def proposal(message, tokens, files):
     """Build a diff only for exact paths present in the supplied context."""
     def blocked(reason):
         return {"status": "blocked", "tokens": tokens, "reason": reason}
 
     try:
-        result = json.loads(message)
+        result = json.loads(_unfence(message))
     except (ValueError, TypeError, RecursionError):
         return blocked("not_json")
     if (

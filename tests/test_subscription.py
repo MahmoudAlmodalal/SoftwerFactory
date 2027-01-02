@@ -144,6 +144,27 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(subscription.proposal(json.dumps({"evidence": []}), 5, files)["status"],
                          "blocked")
 
+    def test_one_fenced_json_reply_is_read_but_nothing_looser(self):
+        files = {"x": "a\nb\n"}
+        body = json.dumps({"edits": {"x": [{"find": "b\n", "replace": "B\n"}]},
+                           "evidence": ["fenced"]})
+        plain = subscription.proposal(body, 5, files)
+        for message in ("```json\n%s\n```" % body, "\n```\n%s\n```\n" % body):
+            self.assertEqual(subscription.proposal(message, 5, files), plain)
+        readme = json.dumps({"files": {"x": "a\n```python\nprint(1)\n```\n"},
+                             "evidence": []})
+        self.assertEqual(subscription.proposal("```json\n%s\n```" % readme, 5, files),
+                         subscription.proposal(readme, 5, files))
+        for message in (
+            "Here you go:\n```json\n%s\n```" % body,
+            "```json\n%s\n```\nDone." % body,
+            "```json\n%s\n```\n```json\n%s\n```" % (body, body),
+            "```python\n%s\n```" % body,
+            "```json %s```" % body,
+        ):
+            report = subscription.proposal(message, 5, files)
+            self.assertEqual(report["reason"], "not_json", message)
+
     def test_rejections_name_a_fixed_reason_without_host_text(self):
         files = {"x": "one\ntwo\none\n", "new": None}
         cases = {
