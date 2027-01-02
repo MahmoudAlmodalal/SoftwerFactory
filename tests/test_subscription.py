@@ -22,11 +22,13 @@ class Fixture:
         }
         self.output = {"files": {"x": "after\n"}, "evidence": ["example"]}
         self.calls = []
+        self.raw = []
 
     def reserve(self, host, prompt, tokens):
         return self.account
 
     def run(self, argv, prompt, tokens):
+        self.raw.append(prompt)
         self.calls.append((argv, json.loads(prompt), tokens))
         # Simulate the CLI streams inside the credential-free worker jail.
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,6 +97,16 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual((argv[0], cap), (host, 30))
             self.assertNotIn("private", json.dumps(prompt))
             self.assertEqual(prompt["skills"], {"format": "style"})
+
+    def test_arabic_context_is_sent_without_escapes_or_padding(self):
+        context = {"x": "مرحبا بالعيادة\n", "private": "private"}
+        subscription.execute(self.task, context, {"format": "style"},
+                             project_remaining=30, runner=self.runner)
+        raw = self.runner.raw[-1]
+        self.assertIn("مرحبا بالعيادة", raw)
+        self.assertNotIn("\\u06", raw)
+        self.assertNotIn('", "', raw)
+        self.assertEqual(json.loads(raw)["context"], {"x": "مرحبا بالعيادة\n"})
 
     def test_only_trusted_reservation_can_authorize_execution(self):
         self.task["approved"] = True
