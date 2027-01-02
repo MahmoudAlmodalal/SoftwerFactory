@@ -3,13 +3,21 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing, contextmanager
+
+
+@contextmanager
+def _open(path):
+    """Commit on success, roll back on error and always close the file."""
+    with closing(sqlite3.connect(path)) as db, db:
+        yield db
 
 
 class DecisionStore:
     def __init__(self, policy):
         self.policy = policy
         self.db = policy.vault / "review.db"
-        with sqlite3.connect(self.db) as db:
+        with _open(self.db) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS design(view TEXT, revision TEXT, author TEXT, reviewer TEXT, evidence TEXT, options TEXT, verification TEXT, PRIMARY KEY(view,revision))"
             )
@@ -37,7 +45,7 @@ class DecisionStore:
 
     def history(self, view, revision):
         record = self.findings(view, revision)
-        with sqlite3.connect(self.db) as db:
+        with _open(self.db) as db:
             return [row[0] for row in db.execute(
                 "SELECT action FROM decisions WHERE review=? ORDER BY rowid",
                 (fingerprint(record),)
@@ -63,7 +71,7 @@ class DecisionStore:
             or author.casefold() == reviewer.casefold()
         ):
             raise PermissionError("Independent review and supporting evidence required")
-        with sqlite3.connect(self.db) as db:
+        with _open(self.db) as db:
             db.execute(
                 "INSERT OR REPLACE INTO design VALUES(?,?,?,?,?,?,?)",
                 (
@@ -78,7 +86,7 @@ class DecisionStore:
             )
 
     def findings(self, view, revision):
-        with sqlite3.connect(self.db) as db:
+        with _open(self.db) as db:
             db.row_factory = sqlite3.Row
             row = db.execute(
                 "SELECT * FROM design WHERE view=? AND revision=?", (view, revision)
@@ -92,7 +100,7 @@ class DecisionStore:
         method = self.policy.approve if action == "approve" else self.policy.revoke
         digest = fingerprint(record)
         result = method(owner, "architecture", view, digest)
-        with sqlite3.connect(self.db) as db:
+        with _open(self.db) as db:
             db.execute("INSERT INTO decisions VALUES(?,?,?)",
                        (digest, action, result["reference"]))
         return result
