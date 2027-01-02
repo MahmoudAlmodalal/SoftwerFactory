@@ -43,6 +43,38 @@ function label(status: string, t: Lang) {
   return names[status] || status;
 }
 
+// Fixed codes from the runtime. They never carry the agent's own words.
+function rejection(code: string | undefined, t: Lang) {
+  const names: Record<string, string> = {
+    not_json: t(
+      "رد الوكيل ليس JSON صالحًا",
+      "The agent's reply was not valid JSON",
+    ),
+    wrong_shape: t(
+      "رد الوكيل لا يطابق الشكل المطلوب",
+      "The agent's reply had the wrong shape",
+    ),
+    unknown_path: t(
+      "الوكيل عدّل ملفًا خارج المسموح",
+      "The agent changed a file it was not given",
+    ),
+    no_change: t("الوكيل لم يغيّر شيئًا", "The agent changed nothing"),
+    edit_not_found: t(
+      "النص المطلوب تعديله غير موجود في الملف",
+      "The text to edit was not in the file",
+    ),
+    edit_not_unique: t(
+      "النص المطلوب تعديله يتكرر في الملف",
+      "The text to edit appears more than once",
+    ),
+    edit_on_new_file: t(
+      "طلب الوكيل تعديل ملف جديد بدل كتابته كاملًا",
+      "The agent tried to edit a file that does not exist yet",
+    ),
+  };
+  return code ? names[code] : undefined;
+}
+
 function Badge({ status }: { status: string }) {
   const { t } = useStudio();
   return (
@@ -170,6 +202,9 @@ function Steps({ run, guided = false }: { run: Doc; guided?: boolean }) {
               "Task failed. Review the event history before starting another attempt.",
             )}
             {row.reason && <bdi> · {row.reason}</bdi>}
+            {rejection(row.output?.rejected, t) && (
+              <bdi> · {rejection(row.output?.rejected, t)}</bdi>
+            )}
           </p>
         )}
       </section>
@@ -653,7 +688,8 @@ function Controls({ run, act, guided }: RunProps & { guided: boolean }) {
                       "لا تكفي الميزانية للمحاولة التالية.",
                       "Not enough budget for the next attempt.",
                     )
-                  : row.reason ||
+                  : rejection(row.output?.rejected, t) ||
+                    row.reason ||
                     row.output?.reason ||
                     t(
                       "راجع النتيجة قبل الاستئناف.",
