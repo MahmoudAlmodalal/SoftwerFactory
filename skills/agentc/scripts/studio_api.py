@@ -432,10 +432,18 @@ def cli(argv):
         http, url = server(args.project, args.port)
         with http:
             print(url, flush=True)
+            # The address stays alone on stdout for scripts; people get a hint.
+            person = sys.stderr.isatty()
+            if person:
+                print("افتح الرابط أعلاه كاملًا في المتصفح. الرابط خاص بهذه الجلسة.\n"
+                      "Open the full address above in your browser.\n"
+                      "لإيقاف اللوحة اضغط Ctrl+C · Press Ctrl+C to stop.",
+                      file=sys.stderr, flush=True)
             try:
                 http.serve_forever()
             except KeyboardInterrupt:
-                pass
+                if person:
+                    print("\nأُغلقت اللوحة · Studio stopped.", file=sys.stderr)
     else:
         workspace = Workspace(args.project, Path.home())
         data = vars(args)

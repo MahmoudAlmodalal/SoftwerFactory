@@ -1,4 +1,5 @@
 """Run the packaged guard as separate Linux processes with synthetic, offline inputs."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -146,7 +147,7 @@ subprocess.run([sys.argv[1]], input=sys.stdin.buffer.read(), start_new_session=T
                     guard._call("launch", dict(server.job, **change), **params)
             with self.assertRaises(OSError):
                 guard._call("launch", server.job, **dict(params, prompt="changed"))
-            with sqlite3.connect(self.root / "gateway/tickets.db") as db:
+            with closing(sqlite3.connect(self.root / "gateway/tickets.db")) as db, db:
                 db.execute("UPDATE tickets SET expires=0")
             with self.assertRaises(OSError):
                 guard._call("launch", server.job, **params)

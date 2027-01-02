@@ -591,6 +591,15 @@ function App() {
     t("الموصلات", "Connectors"),
     t("الإعدادات", "Settings"),
   ];
+  // Advanced menu follows a project's life: start, plan, team, run, review.
+  const stages = [
+    { title: t("البداية", "Start"), pages: [0, 1, 2] },
+    { title: t("التخطيط", "Planning"), pages: [6, 7, 8] },
+    { title: t("الفريق والأدوات", "Team and tools"), pages: [4, 17, 5, 19, 3] },
+    { title: t("التنفيذ", "Run"), pages: [12, 13, 18, 14] },
+    { title: t("المراجعة والتسليم", "Review and ship"), pages: [15, 16] },
+    { title: t("المكتبة", "Library"), pages: [9, 10] },
+  ];
   const icons = [
     LayoutDashboard,
     FolderOpen,
@@ -789,26 +798,25 @@ function App() {
           AgentC <i>Studio</i>
         </div>
         <Switcher {...guard} />
-        <nav className={guided ? "guided-nav" : undefined}>
+        <nav
+          className={guided ? "guided-nav" : undefined}
+          aria-label={t("صفحات المشروع", "Project pages")}
+        >
           {(guided
             ? [0, 13, 18, 4, 14, 20]
-            : [0, 1, 12, 13, 18, 14, 15, 16, 3, 4, 17, 5, 19, 6, 7, 8, 2, 9, 10]
+            : stages.flatMap((s) => s.pages)
           ).map((i) => {
             const title = nav[i];
             const Icon = icons[i];
+            const stage = guided
+              ? i === 0 && { title: t("مساحة العمل", "Workspace") }
+              : stages.find((s) => s.pages[0] === i);
             return (
               <div key={i}>
-                {[0, 3, 9].includes(i) && (
-                  <small>
-                    {i === 0
-                      ? t("مساحة العمل", "Workspace")
-                      : i === 3
-                        ? t("التخطيط", "Planning")
-                        : t("المكتبة", "Library")}
-                  </small>
-                )}
+                {stage && <small>{stage.title}</small>}
                 <button
                   className={page === i ? "active" : ""}
+                  aria-current={page === i ? "page" : undefined}
                   onClick={() => go(i)}
                 >
                   <Icon />
@@ -827,6 +835,7 @@ function App() {
         {!guided && (
           <button
             className={"local" + (page === 20 ? " active" : "")}
+            aria-current={page === 20 ? "page" : undefined}
             onClick={() => go(20)}
           >
             <Settings />

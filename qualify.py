@@ -452,6 +452,29 @@ def report(command, args):
     return result
 
 
+def next_steps(result):
+    """Plain-language actions for the doctor report, most useful first."""
+    steps = []
+    hosts = result.get("hosts", {})
+    installed = [n for n, h in hosts.get("hosts", {}).items() if h.get("installed")]
+    if not installed:
+        steps.append("ثبّت وكيلاً واحداً على الأقل، مثل Claude Code أو Codex، قبل التنفيذ الفعلي. "
+                     "المقابلة والتخطيط يعملان بدونه.")
+    if hosts.get("ambiguous_billing"):
+        steps.append("توجد مفاتيح API أو عناوين مزوّدين في بيئتك، فقد تُحسب التكلفة خارج اشتراكك. "
+                     "شغّل الفحص بعزل عبر ./agentc --clean-billing hosts status.")
+    if hosts.get("reason") == "missing_enforcement":
+        steps.append("التنفيذ الحي متوقف حتى تعتمد خطة وتُفعَّل ضوابط العزل. "
+                     "للتجربة دون اشتراك استخدم مثال غرفة التحكم في Studio.")
+    gallery = result.get("runtime", {}).get("gallery", {})
+    if gallery and not all(gallery.values()):
+        steps.append("أدوات رسم المخططات اختيارية. بدونها تبقى ملفات Mermaid قابلة للتعديل. "
+                     "طريقة تثبيتها في README تحت «أدوات الرسم والاختبار».")
+    if result.get("decision") == "HOLD":
+        steps.append("كلمة HOLD تخص تأهيل الإصدار الرسمي فقط ولا تمنعك من التجربة.")
+    return steps
+
+
 def cli(argv):
     command = argv[0]
     parser = argparse.ArgumentParser(prog="agentc " + ("release status" if command == "release" else command))
@@ -482,6 +505,11 @@ def cli(argv):
             from broker import _arabic
             print("بيئة التشغيل", _arabic(result["runtime"]))
             print(_arabic(result["hosts"]).strip())
+            steps = next_steps(result)
+            if steps:
+                print("\nالخطوات التالية")
+                for n, step in enumerate(steps, 1):
+                    print(f"{n}. {step}")
         if args.output:
             print("الأرشيف المحلي", result["archive"])
     # Diagnostic queries succeed on HOLD. Qualification is a blocking gate.
