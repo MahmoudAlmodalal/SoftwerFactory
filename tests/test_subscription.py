@@ -108,6 +108,41 @@ class AdapterTests(unittest.TestCase):
         self.assertNotIn('", "', raw)
         self.assertEqual(json.loads(raw)["context"], {"x": "مرحبا بالعيادة\n"})
 
+    def test_exact_edits_build_the_same_patch_as_full_files(self):
+        files = {"x": "a\nb\nc\n", "new": None}
+        whole = subscription.proposal(json.dumps(
+            {"files": {"x": "a\nB\nc\n"}, "evidence": []}), 5, files)
+        edit = subscription.proposal(json.dumps(
+            {"edits": {"x": [{"find": "b\n", "replace": "B\n"}]}, "evidence": []}), 5, files)
+        self.assertEqual(edit["status"], "review")
+        self.assertEqual(edit["patch"], whole["patch"])
+        mixed = subscription.proposal(json.dumps({
+            "edits": {"x": [{"find": "a", "replace": "A"}, {"find": "c", "replace": "C"}]},
+            "files": {"new": "created\n"}, "evidence": ["both"]}), 5, files)
+        self.assertEqual(mixed["files"], ["new", "x"])
+        self.assertIn("+A\n", mixed["patch"])
+        self.assertIn("+C\n", mixed["patch"])
+
+    def test_ambiguous_or_missing_edits_are_blocked(self):
+        files = {"x": "same\nsame\n", "new": None}
+        for edits in (
+            {"x": [{"find": "same", "replace": "other"}]},
+            {"x": [{"find": "absent", "replace": "other"}]},
+            {"x": [{"find": "", "replace": "other"}]},
+            {"x": []},
+            {"new": [{"find": "a", "replace": "b"}]},
+            {"y": [{"find": "same", "replace": "b"}]},
+            {"x": [{"find": "same\nsame", "replace": "same\nsame"}]},
+        ):
+            report = subscription.proposal(
+                json.dumps({"edits": edits, "evidence": []}), 5, files)
+            self.assertEqual(report["status"], "blocked", edits)
+        both = {"edits": {"x": [{"find": "same\nsame", "replace": "one"}]},
+                "files": {"x": "two\n"}, "evidence": []}
+        self.assertEqual(subscription.proposal(json.dumps(both), 5, files)["status"], "blocked")
+        self.assertEqual(subscription.proposal(json.dumps({"evidence": []}), 5, files)["status"],
+                         "blocked")
+
     def test_only_trusted_reservation_can_authorize_execution(self):
         self.task["approved"] = True
         for mismatch in (
