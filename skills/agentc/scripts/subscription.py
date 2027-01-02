@@ -297,10 +297,16 @@ def _apply_edits(edits, files, whole):
                     or not isinstance(step["find"], str) or not step["find"]
                     or not isinstance(step["replace"], str)):
                 return None, "wrong_shape"
-            found = text.count(step["find"])
+            find, replace = step["find"], step["replace"]
+            found = text.count(find)
+            if found == 0 and "\r\n" in text and "\r" not in find and "\n" in find:
+                # Agents answer with LF; a CRLF file would never match.
+                find = find.replace("\n", "\r\n")
+                replace = replace.replace("\r\n", "\n").replace("\n", "\r\n")
+                found = text.count(find)
             if found != 1:
                 return None, "edit_not_found" if found == 0 else "edit_not_unique"
-            text = text.replace(step["find"], step["replace"], 1)
+            text = text.replace(find, replace, 1)
         out[path] = text
     return out, None
 

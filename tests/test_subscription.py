@@ -123,6 +123,21 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("+A\n", mixed["patch"])
         self.assertIn("+C\n", mixed["patch"])
 
+    def test_lf_edits_match_a_crlf_file_once_and_keep_its_endings(self):
+        files = {"x": "a\r\nb\r\nc\r\n", "y": "k\r\nv\r\nk\r\nv\r\n"}
+        report = subscription.proposal(json.dumps({"edits": {"x": [
+            {"find": "a\nb\n", "replace": "a\nB\nnew\n"}]}, "evidence": []}), 5, files)
+        self.assertEqual(report["status"], "review")
+        self.assertIn("+B\r\n", report["patch"])
+        self.assertIn("+new\r\n", report["patch"])
+        self.assertNotIn("+B\n", report["patch"].replace("\r\n", ""))
+        repeated = subscription.proposal(json.dumps({"edits": {"y": [
+            {"find": "k\nv", "replace": "z"}]}, "evidence": []}), 5, files)
+        self.assertEqual(repeated["reason"], "edit_not_unique")
+        lf = subscription.proposal(json.dumps({"edits": {"x": [
+            {"find": "b", "replace": "B"}]}, "evidence": []}), 5, {"x": "a\nb\n"})
+        self.assertEqual(lf["status"], "review")
+
     def test_ambiguous_or_missing_edits_are_blocked(self):
         files = {"x": "same\nsame\n", "new": None}
         for edits in (
