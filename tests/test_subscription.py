@@ -137,11 +137,27 @@ class AdapterTests(unittest.TestCase):
             report = subscription.proposal(
                 json.dumps({"edits": edits, "evidence": []}), 5, files)
             self.assertEqual(report["status"], "blocked", edits)
+            self.assertIn(report["reason"], subscription.REJECTIONS)
         both = {"edits": {"x": [{"find": "same\nsame", "replace": "one"}]},
                 "files": {"x": "two\n"}, "evidence": []}
         self.assertEqual(subscription.proposal(json.dumps(both), 5, files)["status"], "blocked")
         self.assertEqual(subscription.proposal(json.dumps({"evidence": []}), 5, files)["status"],
                          "blocked")
+
+    def test_rejections_name_a_fixed_reason_without_host_text(self):
+        files = {"x": "one\ntwo\none\n", "new": None}
+        cases = {
+            "not json, secret": "not_json",
+            json.dumps({"files": {"x": "a"}}): "wrong_shape",
+            json.dumps({"files": {"y": "a"}, "evidence": []}): "unknown_path",
+            json.dumps({"files": {"x": files["x"]}, "evidence": []}): "no_change",
+            json.dumps({"edits": {"x": [{"find": "three", "replace": "3"}]}, "evidence": []}): "edit_not_found",
+            json.dumps({"edits": {"x": [{"find": "one", "replace": "1"}]}, "evidence": []}): "edit_not_unique",
+            json.dumps({"edits": {"new": [{"find": "a", "replace": "b"}]}, "evidence": []}): "edit_on_new_file",
+        }
+        for message, reason in cases.items():
+            report = subscription.proposal(message, 7, files)
+            self.assertEqual(report, {"status": "blocked", "tokens": 7, "reason": reason})
 
     def test_only_trusted_reservation_can_authorize_execution(self):
         self.task["approved"] = True
@@ -201,7 +217,9 @@ class AdapterTests(unittest.TestCase):
             {"evidence": 1},
         ):
             with patch.dict(self.runner.output, invalid):
-                self.assertEqual(self.execute(), {"status": "blocked", "tokens": 10})
+                report = self.execute()
+                self.assertIn(report.pop("reason"), ("unknown_path", "wrong_shape"))
+                self.assertEqual(report, {"status": "blocked", "tokens": 10})
 
     def test_unknown_usage_retains_reservation_without_retry(self):
         for stream in (
