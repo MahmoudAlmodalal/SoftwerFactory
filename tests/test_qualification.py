@@ -20,6 +20,26 @@ class Qualification(unittest.TestCase):
             self.assertTrue(first["repeatable"])
             self.assertTrue(Path(tmp, "agentc.zip").is_file())
 
+    def test_doctor_next_steps_follow_what_is_missing(self):
+        sys.path.insert(0, str(ROOT))
+        import qualify
+
+        ready = dict(decision="READY-FOR-REVIEW",
+                     hosts=dict(ready=True, reason=None, ambiguous_billing=False,
+                                hosts={"claude": dict(installed=True)}),
+                     runtime=dict(gallery={"node": True, "chromium": True}))
+        self.assertEqual(qualify.next_steps(ready), [])
+        missing = dict(decision="HOLD",
+                       hosts=dict(ready=False, reason="missing_enforcement",
+                                  ambiguous_billing=True,
+                                  hosts={"claude": dict(installed=False)}),
+                       runtime=dict(gallery={"node": True, "chromium": False}))
+        steps = qualify.next_steps(missing)
+        self.assertEqual(len(steps), 5)
+        self.assertIn("Claude Code", steps[0])
+        self.assertIn("--clean-billing", steps[1])
+        self.assertIn("HOLD", steps[-1])
+
     def test_independent_digest_bound_receipts(self):
         import qualify
         import io
