@@ -16,8 +16,11 @@ import pilot
 
 class Supervised(unittest.TestCase):
     def receipt(self, verdict, measurement):
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        except ImportError:
+            self.skipTest("Install the optional cryptography package to sign receipts")
         key = Ed25519PrivateKey.generate()
         public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
         keys = patch("pilot.review_keys", return_value={"external": public})
