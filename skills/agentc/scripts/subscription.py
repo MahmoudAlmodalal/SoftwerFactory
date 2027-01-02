@@ -313,7 +313,8 @@ _FENCED = re.compile(r"\A\s*```(?:json)?[ \t]*\n(.*)\n[ \t]*```\s*\Z", re.S)
 def _unfence(message):
     if isinstance(message, str):
         match = _FENCED.match(message)
-        if match and "```" not in match.group(1):
+        if match:
+            # Two blocks leave a fence inside the body, which then fails JSON.
             return match.group(1)
     return message
 

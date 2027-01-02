@@ -151,6 +151,10 @@ class AdapterTests(unittest.TestCase):
         plain = subscription.proposal(body, 5, files)
         for message in ("```json\n%s\n```" % body, "\n```\n%s\n```\n" % body):
             self.assertEqual(subscription.proposal(message, 5, files), plain)
+        readme = json.dumps({"files": {"x": "a\n```python\nprint(1)\n```\n"},
+                             "evidence": []})
+        self.assertEqual(subscription.proposal("```json\n%s\n```" % readme, 5, files),
+                         subscription.proposal(readme, 5, files))
         for message in (
             "Here you go:\n```json\n%s\n```" % body,
             "```json\n%s\n```\nDone." % body,
