@@ -1,5 +1,7 @@
 # AgentC · المقابلة والتخطيط والتنفيذ المحلي
 
+**جديد على AgentC؟ ابدأ من [دليل البداية السهل](docs/start-here.md).** New here? Read [Start here](docs/start-here.md).
+
 [فهرس المواصفات وقضايا GitHub وترتيب التنفيذ](docs/specs/README.md)
 
 افتح هذا المجلد في جلسة جديدة. [المهارة](skills/agentc/SKILL.md) مشتركة عبر رابطين محليين في `.agents/skills` و`.claude/skills`. احتفظ ببنية المشروع لأن المهارة تقرأ الكتالوج وقالب المعرض من المستودع. لم تُثبّت على مستوى الجهاز.
